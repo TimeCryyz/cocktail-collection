@@ -1,7 +1,7 @@
 #include "mainwindow.h"
+#include "src/addcocktaildialog.h"
 #include <QMenuBar>
 #include <QVBoxLayout>
-#include <QInputDialog>
 #include <QWidget>
 #include <QModelIndex>
 
@@ -28,6 +28,7 @@ void MainWindow::setupUi()
 
     QWidget *centralWidget = new QWidget(this);
     QVBoxLayout *layout = new QVBoxLayout(centralWidget);
+    layout->setContentsMargins(10, 10, 10, 10);
 
     m_listView = new QListView(this);
     m_model = new CocktailModel(this);
@@ -112,19 +113,15 @@ void MainWindow::clearSelection()
 
 void MainWindow::onAddCocktail()
 {
-    bool ok;
-    QString name = QInputDialog::getText(this, "Новый коктейль", "Название:", QLineEdit::Normal, "", &ok);
-    if (!ok || name.isEmpty()) return;
+    AddCocktailDialog dialog(this);
+    if (dialog.exec() == QDialog::Accepted) {
+        QString name = dialog.name();
+        if (name.isEmpty()) return;
 
-    QString ingredients = QInputDialog::getText(this, "Новый коктейль", "Ингредиенты:", QLineEdit::Normal, "", &ok);
-    if (!ok) return;
-
-    int strength = QInputDialog::getInt(this, "Новый коктейль", "Крепость (%):", 0, 0, 100, 1, &ok);
-    if (!ok) return;
-
-    m_model->addCocktail({name, ingredients, strength});
-    updateChartData();
-    statusBar()->showMessage("Коктейль добавлен!", 3000);
+        m_model->addCocktail({name, dialog.ingredients(), dialog.strength()});
+        updateChartData();
+        statusBar()->showMessage("Коктейль добавлен!", 3000);
+    }
 }
 
 void MainWindow::onDeleteCocktail()
@@ -145,5 +142,5 @@ void MainWindow::showAbout()
                        "<h2>Сквозной проект</h2>"
                        "<p><b>Тема:</b> Коллекция рецептов коктейлей (Вариант 15)</p>"
                        "<p><b>Студент:</b> Филатов Вячеслав Викторович</p>"
-                       "<p>Добавлены элементы ЛР3: QTimer, лямбда-слоты, QPainter.</p>");
+                       "<p>Добавлены элементы ЛР3 и ЛР4: QTimer, лямбда-слоты, QPainter, QFormLayout, QSizePolicy.</p>");
 }
