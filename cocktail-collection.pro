@@ -8,6 +8,7 @@ QMAKE_CXXFLAGS += -finput-charset=UTF-8 -fexec-charset=UTF-8
 
 SOURCES += \
     src/addcocktaildialog.cpp \
+    src/cocktaildelegate.cpp \
     src/main.cpp \
     src/mainwindow.cpp \
     src/strengthchartwidget.cpp \
@@ -15,6 +16,7 @@ SOURCES += \
 
 HEADERS += \
     src/addcocktaildialog.h \
+    src/cocktaildelegate.h \
     src/mainwindow.h \
     src/strengthchartwidget.h \
     models/cocktailmodel.h

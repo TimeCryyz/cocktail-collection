@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "src/addcocktaildialog.h"
+#include "src/cocktaildelegate.h"
 #include <QMenuBar>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -33,6 +34,8 @@ void MainWindow::setupUi()
     m_listView = new QListView(this);
     m_model = new CocktailModel(this);
     m_listView->setModel(m_model);
+    m_listView->setItemDelegate(new CocktailDelegate(m_listView));
+    m_listView->setEditTriggers(QAbstractItemView::DoubleClicked);
     layout->addWidget(m_listView, 1);
 
     m_chart = new StrengthChartWidget(this);
@@ -142,5 +145,5 @@ void MainWindow::showAbout()
                        "<h2>Сквозной проект</h2>"
                        "<p><b>Тема:</b> Коллекция рецептов коктейлей (Вариант 15)</p>"
                        "<p><b>Студент:</b> Филатов Вячеслав Викторович</p>"
-                       "<p>Добавлены элементы ЛР3 и ЛР4: QTimer, лямбда-слоты, QPainter, QFormLayout, QSizePolicy.</p>");
+                       "<p>Добавлены элементы ЛР5: Model-View-Delegate.</p>");
 }

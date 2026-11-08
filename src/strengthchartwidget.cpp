@@ -34,11 +34,21 @@ void StrengthChartWidget::paintEvent(QPaintEvent *)
 
     if (m_cocktails.isEmpty()) return;
 
-    int padding = 20;
+    int padding = 30;
     int labelHeight = 25;
     int availableWidth = width() - padding * 2;
     int barWidth = availableWidth / m_cocktails.size();
     int maxBarHeight = height() - padding * 2 - labelHeight;
+
+    painter.setPen(QPen(QColor("#e0e0e0"), 1, Qt::DashLine));
+    for (int i = 1; i <= 4; ++i) {
+        int y = height() - padding - labelHeight - (maxBarHeight * i / 4);
+        painter.drawLine(padding, y, width() - padding, y);
+
+        painter.setPen(Qt::darkGray);
+        painter.drawText(5, y + 5, QString::number(i * 25) + "%");
+        painter.setPen(QPen(QColor("#e0e0e0"), 1, Qt::DashLine));
+    }
 
     for (int i = 0; i < m_cocktails.size(); ++i) {
         int strength = m_cocktails[i].strength;
@@ -63,6 +73,6 @@ void StrengthChartWidget::paintEvent(QPaintEvent *)
         painter.drawRect(x, y, w, barHeight);
 
         painter.setPen(Qt::black);
-        painter.drawText(x - 15, height() - labelHeight, w + 30, labelHeight, Qt::AlignCenter, m_cocktails[i].name);
+        painter.drawText(x - 15, height() - labelHeight + 5, w + 30, labelHeight, Qt::AlignCenter, m_cocktails[i].name);
     }
 }

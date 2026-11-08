@@ -26,7 +26,26 @@ QVariant CocktailModel::data(const QModelIndex &index, int role) const
             .arg(cocktail.strength)
             .arg(cocktail.ingredients);
     }
+    if (role == Qt::EditRole) {
+        return cocktail.name;
+    }
     return QVariant();
+}
+
+bool CocktailModel::setData(const QModelIndex &index, const QVariant &value, int role)
+{
+    if (index.isValid() && role == Qt::EditRole) {
+        m_cocktails[index.row()].name = value.toString();
+        emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole});
+        return true;
+    }
+    return false;
+}
+
+Qt::ItemFlags CocktailModel::flags(const QModelIndex &index) const
+{
+    if (!index.isValid()) return Qt::NoItemFlags;
+    return QAbstractListModel::flags(index) | Qt::ItemIsEditable;
 }
 
 void CocktailModel::addCocktail(const Cocktail &cocktail)

@@ -1,0 +1,10 @@
+release/addcocktaildialog.o
+release/cocktaildelegate.o
+release/main.o
+release/mainwindow.o
+release/strengthchartwidget.o
+release/cocktailmodel.o
+release/moc_addcocktaildialog.o
+release/moc_mainwindow.o
+release/moc_strengthchartwidget.o
+release/moc_cocktailmodel.o

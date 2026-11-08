@@ -1,0 +1,10 @@
+debug/addcocktaildialog.o
+debug/cocktaildelegate.o
+debug/main.o
+debug/mainwindow.o
+debug/strengthchartwidget.o
+debug/cocktailmodel.o
+debug/moc_addcocktaildialog.o
+debug/moc_mainwindow.o
+debug/moc_strengthchartwidget.o
+debug/moc_cocktailmodel.o
