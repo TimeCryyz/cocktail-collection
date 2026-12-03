@@ -2,14 +2,21 @@
 #define COCKTAILMODEL_H
 
 #include <QAbstractListModel>
-#include <QString>
 #include <QList>
+#include <QMetaType>
+#include <QString>
 
-struct Cocktail {
+struct Cocktail
+{
+    int id = -1;
     QString name;
     QString ingredients;
-    int strength;
+    int strength = 0;
+    int volume = 0;
 };
+
+Q_DECLARE_METATYPE(Cocktail)
+Q_DECLARE_METATYPE(QList<Cocktail>)
 
 class CocktailModel : public QAbstractListModel
 {
@@ -26,8 +33,10 @@ public:
 
     void addCocktail(const Cocktail &cocktail);
     void removeCocktail(int row);
+    void setCocktails(const QList<Cocktail> &cocktails);
 
     QList<Cocktail> getCocktails() const { return m_cocktails; }
+    Cocktail cocktailAt(int row) const;
 
 private:
     QList<Cocktail> m_cocktails;

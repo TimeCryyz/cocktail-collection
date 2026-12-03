@@ -1,4 +1,6 @@
 #include "mainwindow.h"
+#include "models/cocktailmodel.h"
+
 #include <QApplication>
 
 #ifdef Q_OS_WIN
@@ -13,6 +15,13 @@ int main(int argc, char *argv[])
 #endif
 
     QApplication a(argc, argv);
+
+    QCoreApplication::setOrganizationName(QStringLiteral("TimeCryyz"));
+    QCoreApplication::setApplicationName(QStringLiteral("CocktailCollection"));
+
+    qRegisterMetaType<Cocktail>("Cocktail");
+    qRegisterMetaType<QList<Cocktail>>("QList<Cocktail>");
+
     MainWindow w;
     w.show();
     return a.exec();
