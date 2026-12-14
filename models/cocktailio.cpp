@@ -15,6 +15,8 @@
 #include <QStandardPaths>
 #include <QStringConverter>
 #include <QTextStream>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 
 namespace {
 constexpr int kJsonVersion = 1;
@@ -51,6 +53,11 @@ QString CocktailIO::defaultJsonPath()
 QString CocktailIO::defaultCsvPath()
 {
     return QDir(dataDirectory()).filePath(QStringLiteral("cocktails_export.csv"));
+}
+
+QString CocktailIO::defaultXmlPath()
+{
+    return QDir(dataDirectory()).filePath(QStringLiteral("cocktails_export.xml"));
 }
 
 QString CocktailIO::backupDirectory()
@@ -187,6 +194,135 @@ bool CocktailIO::exportCsv(const QString &path, const QList<Cocktail> &cocktails
             *error = QStringLiteral("Ошибка записи: %1").arg(file.errorString());
         return false;
     }
+    return true;
+}
+
+bool CocktailIO::exportXml(const QString &path, const QList<Cocktail> &cocktails,
+                           QString *error)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        if (error)
+            *error = QStringLiteral("Не удалось открыть файл: %1").arg(file.errorString());
+        return false;
+    }
+
+    QXmlStreamWriter writer(&file);
+    writer.setAutoFormatting(true);
+    writer.setAutoFormattingIndent(2);
+    writer.writeStartDocument();
+    writer.writeStartElement(QStringLiteral("cocktails"));
+    writer.writeAttribute(QStringLiteral("formatVersion"), QStringLiteral("1"));
+
+    for (const Cocktail &cocktail : cocktails) {
+        writer.writeStartElement(QStringLiteral("cocktail"));
+        writer.writeTextElement(QStringLiteral("name"), cocktail.name);
+        writer.writeTextElement(QStringLiteral("ingredients"), cocktail.ingredients);
+        writer.writeTextElement(QStringLiteral("strength"), QString::number(cocktail.strength));
+        writer.writeTextElement(QStringLiteral("volume"), QString::number(cocktail.volume));
+        writer.writeEndElement();
+    }
+
+    writer.writeEndElement();
+    writer.writeEndDocument();
+
+    if (writer.hasError()) {
+        if (error)
+            *error = QStringLiteral("Запись XML не завершена");
+        return false;
+    }
+    if (file.error() != QFile::NoError) {
+        if (error)
+            *error = QStringLiteral("Ошибка записи: %1").arg(file.errorString());
+        return false;
+    }
+    return true;
+}
+
+bool CocktailIO::importXml(const QString &path, QList<Cocktail> *cocktails, QString *error)
+{
+    if (!cocktails) {
+        if (error)
+            *error = QStringLiteral("Не передан приёмник данных");
+        return false;
+    }
+
+    QFile file(path);
+    if (!file.exists()) {
+        if (error)
+            *error = QStringLiteral("Файл не найден: %1").arg(path);
+        return false;
+    }
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        if (error)
+            *error = QStringLiteral("Не удалось открыть файл: %1").arg(file.errorString());
+        return false;
+    }
+
+    QXmlStreamReader reader(&file);
+    QList<Cocktail> loaded;
+    bool rootSeen = false;
+
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.tokenType() != QXmlStreamReader::StartElement)
+            continue;
+
+        if (!rootSeen) {
+            if (reader.name() != QLatin1String("cocktails")) {
+                if (error)
+                    *error = QStringLiteral("Ожидался документ cocktails");
+                return false;
+            }
+            const QString version = reader.attributes()
+                                        .value(QStringLiteral("formatVersion"))
+                                        .toString();
+            if (version != QLatin1String("1")) {
+                if (error)
+                    *error = QStringLiteral("Неподдерживаемая версия формата XML");
+                return false;
+            }
+            rootSeen = true;
+            continue;
+        }
+
+        if (reader.name() != QLatin1String("cocktail"))
+            continue;
+
+        Cocktail cocktail;
+        while (!(reader.tokenType() == QXmlStreamReader::EndElement
+                 && reader.name() == QLatin1String("cocktail"))) {
+            reader.readNext();
+            if (reader.tokenType() != QXmlStreamReader::StartElement)
+                continue;
+            const QString name = reader.name().toString();
+            const QString text = reader.readElementText().trimmed();
+            if (name == QLatin1String("name"))
+                cocktail.name = text;
+            else if (name == QLatin1String("ingredients"))
+                cocktail.ingredients = text;
+            else if (name == QLatin1String("strength"))
+                cocktail.strength = text.toInt();
+            else if (name == QLatin1String("volume"))
+                cocktail.volume = text.toInt();
+        }
+
+        if (!cocktail.name.isEmpty())
+            loaded.append(cocktail);
+    }
+
+    if (reader.hasError()) {
+        if (error)
+            *error = QStringLiteral("Неверный XML: %1").arg(reader.errorString());
+        return false;
+    }
+    if (!rootSeen) {
+        if (error)
+            *error = QStringLiteral("Документ пуст");
+        return false;
+    }
+
+    *cocktails = loaded;
     return true;
 }
 

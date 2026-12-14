@@ -73,6 +73,8 @@ template <> constexpr inline auto MainWindow::qt_create_metaobjectdata<qt_meta_t
         "onExportJson",
         "onImportJson",
         "onExportCsv",
+        "onExportXml",
+        "onImportXml",
         "onBackup",
         "onOpenDataDir",
         "onSqlSubmit",
@@ -81,7 +83,38 @@ template <> constexpr inline auto MainWindow::qt_create_metaobjectdata<qt_meta_t
         "QModelIndex",
         "current",
         "previous",
-        "onDataDirectoryChanged"
+        "onDataDirectoryChanged",
+        "onWeatherRequest",
+        "onWeatherFromCache",
+        "onWeatherReceived",
+        "WeatherData",
+        "data",
+        "fromCache",
+        "onWeatherFailed",
+        "onShareStart",
+        "onShareStop",
+        "onShareDiscover",
+        "onShareSendText",
+        "onShareSendRecipe",
+        "onSharePeerFound",
+        "id",
+        "name",
+        "QHostAddress",
+        "address",
+        "port",
+        "onSharePeerLeft",
+        "onShareMessageReceived",
+        "fromName",
+        "sender",
+        "senderPort",
+        "messageId",
+        "onShareDeliveryConfirmed",
+        "onShareLog",
+        "line",
+        "showPlatformInfo",
+        "hideToTray",
+        "onTrayShow",
+        "onTrayQuit"
     };
 
     QtMocHelpers::UintData qt_methods {
@@ -145,22 +178,77 @@ template <> constexpr inline auto MainWindow::qt_create_metaobjectdata<qt_meta_t
         QtMocHelpers::SlotData<void()>(32, 2, QMC::AccessPrivate, QMetaType::Void),
         // Slot 'onExportCsv'
         QtMocHelpers::SlotData<void()>(33, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'onBackup'
+        // Slot 'onExportXml'
         QtMocHelpers::SlotData<void()>(34, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'onOpenDataDir'
+        // Slot 'onImportXml'
         QtMocHelpers::SlotData<void()>(35, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'onSqlSubmit'
+        // Slot 'onBackup'
         QtMocHelpers::SlotData<void()>(36, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'onSqlRevert'
+        // Slot 'onOpenDataDir'
         QtMocHelpers::SlotData<void()>(37, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onSqlSubmit'
+        QtMocHelpers::SlotData<void()>(38, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onSqlRevert'
+        QtMocHelpers::SlotData<void()>(39, 2, QMC::AccessPrivate, QMetaType::Void),
         // Slot 'onFileSelectionChanged'
-        QtMocHelpers::SlotData<void(const QModelIndex &, const QModelIndex &)>(38, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { 0x80000000 | 39, 40 }, { 0x80000000 | 39, 41 },
+        QtMocHelpers::SlotData<void(const QModelIndex &, const QModelIndex &)>(40, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { 0x80000000 | 41, 42 }, { 0x80000000 | 41, 43 },
         }}),
         // Slot 'onDataDirectoryChanged'
-        QtMocHelpers::SlotData<void(const QString &)>(42, 2, QMC::AccessPrivate, QMetaType::Void, {{
+        QtMocHelpers::SlotData<void(const QString &)>(44, 2, QMC::AccessPrivate, QMetaType::Void, {{
             { QMetaType::QString, 3 },
         }}),
+        // Slot 'onWeatherRequest'
+        QtMocHelpers::SlotData<void()>(45, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onWeatherFromCache'
+        QtMocHelpers::SlotData<void()>(46, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onWeatherReceived'
+        QtMocHelpers::SlotData<void(const WeatherData &, bool)>(47, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { 0x80000000 | 48, 49 }, { QMetaType::Bool, 50 },
+        }}),
+        // Slot 'onWeatherFailed'
+        QtMocHelpers::SlotData<void(const QString &)>(51, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::QString, 28 },
+        }}),
+        // Slot 'onShareStart'
+        QtMocHelpers::SlotData<void()>(52, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onShareStop'
+        QtMocHelpers::SlotData<void()>(53, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onShareDiscover'
+        QtMocHelpers::SlotData<void()>(54, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onShareSendText'
+        QtMocHelpers::SlotData<void()>(55, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onShareSendRecipe'
+        QtMocHelpers::SlotData<void()>(56, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onSharePeerFound'
+        QtMocHelpers::SlotData<void(const QString &, const QString &, const QHostAddress &, quint16)>(57, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::QString, 58 }, { QMetaType::QString, 59 }, { 0x80000000 | 60, 61 }, { QMetaType::UShort, 62 },
+        }}),
+        // Slot 'onSharePeerLeft'
+        QtMocHelpers::SlotData<void(const QString &, const QString &)>(63, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::QString, 58 }, { QMetaType::QString, 59 },
+        }}),
+        // Slot 'onShareMessageReceived'
+        QtMocHelpers::SlotData<void(const QString &, const QString &, const QHostAddress &, quint16, const QString &)>(64, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::QString, 65 }, { QMetaType::QString, 16 }, { 0x80000000 | 60, 66 }, { QMetaType::UShort, 67 },
+            { QMetaType::QString, 68 },
+        }}),
+        // Slot 'onShareDeliveryConfirmed'
+        QtMocHelpers::SlotData<void(const QString &)>(69, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::QString, 68 },
+        }}),
+        // Slot 'onShareLog'
+        QtMocHelpers::SlotData<void(const QString &)>(70, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::QString, 71 },
+        }}),
+        // Slot 'showPlatformInfo'
+        QtMocHelpers::SlotData<void()>(72, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'hideToTray'
+        QtMocHelpers::SlotData<void()>(73, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onTrayShow'
+        QtMocHelpers::SlotData<void()>(74, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onTrayQuit'
+        QtMocHelpers::SlotData<void()>(75, 2, QMC::AccessPrivate, QMetaType::Void),
     };
     QtMocHelpers::UintData qt_properties {
     };
@@ -208,12 +296,32 @@ void MainWindow::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, 
         case 21: _t->onExportJson(); break;
         case 22: _t->onImportJson(); break;
         case 23: _t->onExportCsv(); break;
-        case 24: _t->onBackup(); break;
-        case 25: _t->onOpenDataDir(); break;
-        case 26: _t->onSqlSubmit(); break;
-        case 27: _t->onSqlRevert(); break;
-        case 28: _t->onFileSelectionChanged((*reinterpret_cast<std::add_pointer_t<QModelIndex>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QModelIndex>>(_a[2]))); break;
-        case 29: _t->onDataDirectoryChanged((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
+        case 24: _t->onExportXml(); break;
+        case 25: _t->onImportXml(); break;
+        case 26: _t->onBackup(); break;
+        case 27: _t->onOpenDataDir(); break;
+        case 28: _t->onSqlSubmit(); break;
+        case 29: _t->onSqlRevert(); break;
+        case 30: _t->onFileSelectionChanged((*reinterpret_cast<std::add_pointer_t<QModelIndex>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QModelIndex>>(_a[2]))); break;
+        case 31: _t->onDataDirectoryChanged((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
+        case 32: _t->onWeatherRequest(); break;
+        case 33: _t->onWeatherFromCache(); break;
+        case 34: _t->onWeatherReceived((*reinterpret_cast<std::add_pointer_t<WeatherData>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<bool>>(_a[2]))); break;
+        case 35: _t->onWeatherFailed((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
+        case 36: _t->onShareStart(); break;
+        case 37: _t->onShareStop(); break;
+        case 38: _t->onShareDiscover(); break;
+        case 39: _t->onShareSendText(); break;
+        case 40: _t->onShareSendRecipe(); break;
+        case 41: _t->onSharePeerFound((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2])),(*reinterpret_cast<std::add_pointer_t<QHostAddress>>(_a[3])),(*reinterpret_cast<std::add_pointer_t<quint16>>(_a[4]))); break;
+        case 42: _t->onSharePeerLeft((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2]))); break;
+        case 43: _t->onShareMessageReceived((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2])),(*reinterpret_cast<std::add_pointer_t<QHostAddress>>(_a[3])),(*reinterpret_cast<std::add_pointer_t<quint16>>(_a[4])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[5]))); break;
+        case 44: _t->onShareDeliveryConfirmed((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
+        case 45: _t->onShareLog((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
+        case 46: _t->showPlatformInfo(); break;
+        case 47: _t->hideToTray(); break;
+        case 48: _t->onTrayShow(); break;
+        case 49: _t->onTrayQuit(); break;
         default: ;
         }
     }
@@ -225,6 +333,13 @@ void MainWindow::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, 
             default: *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType(); break;
             case 0:
                 *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType::fromType< QList<Cocktail> >(); break;
+            }
+            break;
+        case 34:
+            switch (*reinterpret_cast<int*>(_a[1])) {
+            default: *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType(); break;
+            case 0:
+                *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType::fromType< WeatherData >(); break;
             }
             break;
         }
@@ -254,14 +369,14 @@ int MainWindow::qt_metacall(QMetaObject::Call _c, int _id, void **_a)
     if (_id < 0)
         return _id;
     if (_c == QMetaObject::InvokeMetaMethod) {
-        if (_id < 30)
+        if (_id < 50)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 30;
+        _id -= 50;
     }
     if (_c == QMetaObject::RegisterMethodArgumentMetaType) {
-        if (_id < 30)
+        if (_id < 50)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 30;
+        _id -= 50;
     }
     return _id;
 }

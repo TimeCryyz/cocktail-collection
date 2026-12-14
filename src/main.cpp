@@ -1,7 +1,11 @@
 #include "mainwindow.h"
+#include "logger.h"
+#include "models/cocktailio.h"
 #include "models/cocktailmodel.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QStandardPaths>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -21,8 +25,20 @@ int main(int argc, char *argv[])
 
     qRegisterMetaType<Cocktail>("Cocktail");
     qRegisterMetaType<QList<Cocktail>>("QList<Cocktail>");
+    qRegisterMetaType<WeatherData>("WeatherData");
 
-    MainWindow w;
-    w.show();
-    return a.exec();
+    const QString logDirectory =
+        QDir(CocktailIO::dataDirectory()).filePath(QStringLiteral("logs"));
+    QString logError;
+    if (!Logger::install(logDirectory, &logError))
+        qWarning().noquote() << logError;
+    else
+        qInfo().noquote() << "[LOG] журнал:" << Logger::filePath();
+
+    MainWindow window;
+    window.show();
+
+    const int code = a.exec();
+    Logger::shutdown();
+    return code;
 }

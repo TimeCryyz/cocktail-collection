@@ -2,10 +2,13 @@
 
 #include "digitfilter.h"
 
+#include <QDebug>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
 #include <QVBoxLayout>
 
 AddCocktailDialog::AddCocktailDialog(QWidget *parent)
@@ -28,11 +31,17 @@ AddCocktailDialog::AddCocktailDialog(QWidget *parent)
     m_nameEdit = new QLineEdit(this);
     m_nameEdit->setPlaceholderText(QStringLiteral("Например: Мохито"));
     m_nameEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_nameEdit->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("^[А-Яа-яЁёA-Za-z0-9][А-Яа-яЁёA-Za-z0-9 \\-']{1,59}$")),
+        m_nameEdit));
     formLayout->addRow(QStringLiteral("Название:"), m_nameEdit);
 
     m_ingredientsEdit = new QLineEdit(this);
     m_ingredientsEdit->setPlaceholderText(QStringLiteral("Ром, мята, лайм…"));
     m_ingredientsEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_ingredientsEdit->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("^[А-Яа-яЁёA-Za-z0-9 ,.\\-()/']{2,200}$")),
+        m_ingredientsEdit));
     formLayout->addRow(QStringLiteral("Ингредиенты:"), m_ingredientsEdit);
 
     m_strengthSpin = new QSpinBox(this);
@@ -67,6 +76,17 @@ AddCocktailDialog::AddCocktailDialog(QWidget *parent)
 
     connect(btnOk, &QPushButton::clicked, this, &QDialog::accept);
     connect(btnCancel, &QPushButton::clicked, this, &QDialog::reject);
+
+    // ЛР15: отклонённый ввод попадает в журнал приложения.
+    connect(m_nameEdit, &QLineEdit::inputRejected, this, [] {
+        qWarning() << "Отклонён ввод в поле «Название»";
+    });
+    connect(m_ingredientsEdit, &QLineEdit::inputRejected, this, [] {
+        qWarning() << "Отклонён ввод в поле «Ингредиенты»";
+    });
+    connect(m_volumeEdit, &QLineEdit::inputRejected, this, [] {
+        qWarning() << "Отклонён ввод в поле «Объём»";
+    });
 }
 
 QString AddCocktailDialog::name() const

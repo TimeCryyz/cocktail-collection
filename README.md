@@ -3,13 +3,13 @@
 **Студент:** Филатов Вячеслав Викторович  
 **Дисциплина:** Основы кроссплатформенного программирования  
 **Тема проекта:** Коллекция рецептов коктейлей (Вариант 15)  
-**Технология:** Qt 6 (C++), qmake
+**Технология:** Qt 6 (C++), qmake + CMake
 
 ---
 
 ## 1. Описание проекта
 
-Данный проект представляет собой полноценное десктопное приложение для ведения личной коллекции рецептов коктейлей. Программа позволяет создавать, просматривать, редактировать и удалять записи, указывая название, состав ингредиентов, крепость и объём. Данные сохраняются в SQLite, а коллекцию можно экспортировать в JSON/CSV и резервировать.
+Данный проект представляет собой полноценное десктопное приложение для ведения личной коллекции рецептов коктейлей. Программа позволяет создавать, просматривать, редактировать и удалять записи, указывая название, состав ингредиентов, крепость и объём. Данные сохраняются в SQLite, коллекцию можно экспортировать в JSON/CSV/XML, резервировать, обменивать рецептами по UDP и смотреть погоду для подбора напитка.
 
 Проект разрабатывается поэтапно (всего 6 этапов) и параллельно дополняется знаниями из лабораторных работ (всего 18 ЛР).
 
@@ -24,8 +24,8 @@
 - [x] **Этап 2. Model-View и базовая работа с данными** (Список сущностей, добавление/удаление).
 - [x] **Этап 3. Графика, анимации, кастомизация** (Кастомный виджет на QPainter, QTimer, адаптивные формы).
 - [x] **Этап 4. Хранение данных** (SQLite, экспорт в JSON/CSV, резервные копии).
-- [ ] **Этап 5. Сеть, API, многопоточность** (многопоточность реализована в ЛР9; HTTP/API — в перспективе).
-- [ ] **Этап 6. Финализация и защита** (Сборка CMake, кроссплатформенность, релиз).
+- [x] **Этап 5. Сеть, API, многопоточность** (многопоточность — ЛР9, UDP — ЛР12, HTTP/API — ЛР13).
+- [x] **Этап 6. Финализация и защита** (CMake — ЛР16, кроссплатформенность — ЛР17).
 
 ---
 
@@ -195,6 +195,118 @@
     m_sqlView->setModel(m_sqlModel);
     ```
 
+### ЛР12: Чат-клиент по UDP (QUdpSocket)
+*   **Что внедрено:** Вкладка «Сеть» и класс `CocktailShare`: два UDP-сокета (чат и обнаружение), широковещательный поиск соседей, подтверждения доставки, таймаут 3 секунды, отправка текущего рецепта. Протокол — компактный JSON с полями `type`, `id`, `name`, `port`, `msgId`, `text`, `ack`; размер датаграммы ограничен 1400 байт.
+*   **Код (фрагмент из `cocktailshare.cpp`):**
+    ```cpp
+    if (!m_chatSocket->bind(QHostAddress::AnyIPv4, chatPort,
+                            QUdpSocket::DontShareAddress)) {
+        // порт занят — возвращаем понятную ошибку
+    }
+    m_discoverySocket->bind(QHostAddress::AnyIPv4,
+                            ShareProtocol::kDiscoveryPort,
+                            QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint);
+    discover();
+    ```
+*   **Код (фрагмент отправки):**
+    ```cpp
+    const QByteArray datagram = ShareProtocol::encode(packet);
+    m_chatSocket->writeDatagram(datagram, address, port);
+    ```
+
+### ЛР13: Погодное приложение (HTTP + JSON)
+*   **Что внедрено:** Вкладка «Погода» и классы `WeatherClient`/`WeatherData`. Запрос к Open-Meteo состоит из двух шагов: поиск координат города и запрос текущей погоды. Ответы разбираются через `QJsonDocument`, проверяются `QJsonParseError` и обязательные поля. Кэш сохраняется в каталог данных; при отсутствии сети данные можно загрузить кнопкой «Из кэша». По температуре выводится подсказка о подходящем коктейле.
+*   **Код (фрагмент из `weatherclient.cpp`):**
+    ```cpp
+    request.setRawHeader("User-Agent", "CocktailCollection/1.0");
+    request.setTransferTimeout(15000);
+    request.setAttribute(QNetworkRequest::User, tag);
+    m_pending = m_manager->get(makeRequest(url, tag));
+    ```
+*   **Код (кэш):**
+    ```cpp
+    wrapper[QStringLiteral("savedAt")] = QDateTime::currentDateTime().toString(Qt::ISODate);
+    wrapper[QStringLiteral("payload")] = payload;
+    ```
+
+### ЛР14: JSON/XML и кэширование
+*   **Что внедрено:** Коллекция экспортируется в JSON, CSV и XML; XML реализован потоково через `QXmlStreamWriter`/`QXmlStreamReader`, с версией формата и пропуском повреждённых записей. JSON и XML используют `QSaveFile` для атомарной записи, а кэш погоды хранит метку времени и исходный ответ API.
+*   **Код (фрагмент из `cocktailio.cpp`):**
+    ```cpp
+    writer.writeStartElement(QStringLiteral("cocktails"));
+    writer.writeAttribute(QStringLiteral("formatVersion"), QStringLiteral("1"));
+    writer.writeTextElement(QStringLiteral("name"), cocktail.name);
+    writer.writeTextElement(QStringLiteral("strength"),
+                            QString::number(cocktail.strength));
+    ```
+*   **Код (чтение):**
+    ```cpp
+    QXmlStreamReader reader(&file);
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.tokenType() == QXmlStreamReader::StartElement
+            && reader.name() == QLatin1String("cocktail")) {
+            // разбор полей name/ingredients/strength/volume
+        }
+    }
+    ```
+
+### ЛР15: Отладка и валидация
+*   **Что внедрено:** `Logger` устанавливает `qInstallMessageHandler()`: сообщения всех уровней пишутся в `app.log` и зеркалятся в консоль, с временем, уровнем, файлом и строкой; файл ротируется после 1 МиБ. В диалоге добавления работают `QRegularExpressionValidator` для названия и ингредиентов, `DigitFilter` для объёма; отклонённый ввод пишется как `qWarning`. В `MainWindow` действия журналируются через `qInfo`.
+*   **Код (фрагмент из `logger.cpp`):**
+    ```cpp
+    qInstallMessageHandler(&Logger::messageHandler);
+    // ...
+    QTextStream out(g_file);
+    out.setEncoding(QStringConverter::Utf8);
+    out << line << '\n';
+    out.flush();
+    ```
+*   **Код (валидатор из `addcocktaildialog.cpp`):**
+    ```cpp
+    m_nameEdit->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("^[А-Яа-яЁёA-Za-z0-9][А-Яа-яЁёA-Za-z0-9 \\-']{1,59}$")),
+        m_nameEdit));
+    ```
+
+### ЛР16: Сборка в CMake + deploy
+*   **Что внедрено:** Добавлен `CMakeLists.txt` с `find_package(Qt6 ... COMPONENTS Core Gui Widgets Sql Network)`, `qt_standard_project_setup()`, `qt_add_executable()` и `target_link_libraries()`. qmake-файл сохранён как резервный. Подготовлены `deploy/deploy_windows.bat` (`windeployqt --release --compiler-runtime`) и `deploy/deploy_linux.sh` (`linuxdeployqt`, при наличии).
+*   **Код (фрагмент из `CMakeLists.txt`):**
+    ```cmake
+    find_package(Qt6 6.3 REQUIRED COMPONENTS Core Gui Widgets Sql Network)
+    qt_standard_project_setup()
+    qt_add_executable(cocktail-collection src/main.cpp src/mainwindow.cpp ...)
+    target_link_libraries(cocktail-collection PRIVATE
+        Qt6::Widgets Qt6::Sql Qt6::Network)
+    ```
+*   **Код (deploy):**
+    ```bat
+    windeployqt --release --no-translations --compiler-runtime dist\cocktail-collection.exe
+    ```
+
+### ЛР17: Адаптация под две ОС
+*   **Что внедрено:** `PlatformServices` определяет платформу макросами `Q_OS_WIN`/`Q_OS_MACOS`/`Q_OS_LINUX`, создаёт системный трей с меню «Показать», «Проверочное уведомление», «Выход», показывает уведомления через `QSystemTrayIcon::showMessage`, а при отсутствии трея пишет в журнал. Добавлены отчёты о путях (`QDir`, `QStandardPaths`), кодировках (`QString::toUtf8`/`fromUtf8`) и горячих клавишах (`QKeySequence::NativeText`).
+*   **Код (фрагмент из `platformservices.cpp`):**
+    ```cpp
+    #if defined(Q_OS_WIN)
+        return QStringLiteral("Windows");
+    #elif defined(Q_OS_MACOS)
+        return QStringLiteral("macOS");
+    #elif defined(Q_OS_LINUX)
+        return QStringLiteral("Linux");
+    #endif
+    ```
+*   **Код (трей):**
+    ```cpp
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) {
+        emit logLine(QStringLiteral("Трей недоступен..."));
+        return;
+    }
+    m_tray = new QSystemTrayIcon(icon, this);
+    m_tray->setContextMenu(m_trayMenu);
+    m_tray->show();
+    ```
+
 ---
 
 ## 4. Текущий функционал
@@ -206,21 +318,51 @@
 5.  **Анимация:** График меняет цвет по таймеру (можно остановить/запустить); спиннер и всплывающие уведомления сопровождают операции.
 6.  **Поиск:** Фильтрация по названию и ингредиентам; `Ctrl+F` переводит фокус в строку поиска.
 7.  **Хранение:** SQLite-база `cocktails.db`, автоматическое создание схемы и начальных записей.
-8.  **Импорт/экспорт:** Фоновый импорт CSV, экспорт JSON и CSV, импорт JSON.
+8.  **Импорт/экспорт:** Фоновый импорт CSV, экспорт JSON, CSV и XML, импорт JSON/XML.
 9.  **Резервные копии:** Создание согласованного снимка базы в каталоге `backups/`.
 10. **SQL-вкладка:** Просмотр и редактирование через `QSqlTableModel`/`QTableView` с ручным сохранением.
 11. **Файлы проекта:** Вкладка с деревом каталога данных, метаданными и наблюдением за изменениями.
-12. **Горячие клавиши:** `Ctrl+N`, `Ctrl+D`, `Ctrl+S`, `Ctrl+O`, `Ctrl+E`, `Ctrl+F`, `Ctrl+Q`.
+12. **Погода:** Вкладка с запросом к Open-Meteo, кэшем и подсказкой о подходящем коктейле.
+13. **Сетевой обмен:** Вкладка UDP-обнаружения и отправки рецептов/сообщений с подтверждением доставки.
+14. **Журналирование:** `app.log` с уровнями, контекстом и ротацией.
+15. **Платформа:** системный трей, уведомления, отчёт о путях/кодировках/горячих клавишах.
+16. **Горячие клавиши:** `Ctrl+N`, `Ctrl+D`, `Ctrl+S`, `Ctrl+O`, `Ctrl+E`, `Ctrl+F`, `Ctrl+Q`.
 
 ---
 
 ## 5. Инструкция по сборке и запуску
 
+### qmake (Qt Creator)
+
 1.  Откройте файл `cocktail-collection.pro` в Qt Creator.
 2.  Выберите Kit (компилятор) и нажмите «Настроить проект».
 3.  Нажмите **Собрать** (Ctrl+B), затем **Запустить** (Ctrl+R).
 
-Для сборки требуется модуль Qt SQL (в `.pro` добавлен `QT += sql`). Драйвер `QSQLITE` входит в поставку Qt; при переносе `.exe` на другую машину скопируйте `sqldrivers/qsqlite.dll` или используйте `windeployqt`.
+В `.pro` подключены модули `widgets`, `sql` и `network`. Драйвер `QSQLITE` входит в поставку Qt; при переносе `.exe` на другую машину скопируйте `sqldrivers/qsqlite.dll` или используйте `windeployqt`.
+
+### CMake
+
+Альтернативная сборка описана в `CMakeLists.txt`:
+
+```bash
+cmake -S . -B build-cmake -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH=C:/Qt/6.11.2/mingw_64
+cmake --build build-cmake --parallel
+```
+
+### Дистрибутив
+
+```bat
+deploy\deploy_windows.bat
+```
+
+```bash
+chmod +x deploy/deploy_linux.sh
+./deploy/deploy_linux.sh
+```
+
+Скрипты собирают Release, копируют исполняемый файл в `dist/` и запускают `windeployqt`/`linuxdeployqt`.
 
 ### Где хранятся данные
 
@@ -228,12 +370,21 @@
 *   Linux: `~/.local/share/TimeCryyz/CocktailCollection/cocktails.db`
 *   macOS: `~/Library/Application Support/TimeCryyz/CocktailCollection/cocktails.db`
 
-Рядом создаются каталог `backups/` и файлы экспорта. Для тестового запуска каталог можно переопределить переменной окружения:
+Рядом создаются:
+
+*   `logs/app.log` — журнал приложения;
+*   `cache/` — кэш ответов погоды;
+*   `backups/` — резервные копии SQLite;
+*   файлы экспорта JSON/CSV/XML.
+
+Для тестового запуска каталог можно переопределить переменной окружения:
 
 ```bash
 set COCKTAIL_DATA_DIR=C:\temp\cocktail-data
 cocktail-collection.exe
 ```
+
+Она учитывается базой, кэшем погоды, журналом и файловыми операциями.
 
 ### Формат CSV для импорта
 
@@ -247,5 +398,63 @@ name;ingredients;strength;volume
 
 Правила: первая строка-заголовок пропускается; поля можно заключать в двойные кавычки; крепость — 0–100, объём — 0–5000 мл; некорректные строки пропускаются и подсчитываются. Пример: `examples/sample_cocktails.csv`.
 
+### Различия платформ
+
+| Возможность | Windows | Linux | macOS |
+|-------------|---------|-------|-------|
+| Системный трей | `QSystemTrayIcon` | трей при наличии панели; иначе журнал | `QSystemTrayIcon` в строке меню |
+| Уведомления | трей | DBus при сборке, иначе консоль | трей/центр уведомлений |
+| Горячие клавиши | Ctrl | Ctrl | Cmd (через `NativeText`) |
+| Разделитель пути | `\` | `/` | `/` |
+| Каталог данных | `%APPDATA%` | `~/.local/share` | `~/Library/Application Support` |
+| Кодировка консоли | `SetConsoleOutputCP(CP_UTF8)` | UTF-8 | UTF-8 |
+
 ---
-*Дата последнего обновления: 3 декабря 2026 г.*
+
+## 6. Структура проекта
+
+```
+cocktail-collection/
+├── .gitignore
+├── CMakeLists.txt              # сборка CMake (ЛР16)
+├── cocktail-collection.pro     # сборка qmake для Qt Creator
+├── README.md                   # отчёт и структура проекта
+├── examples/
+│   └── sample_cocktails.csv    # пример импорта
+├── deploy/
+│   ├── deploy_windows.bat      # windeployqt
+│   ├── deploy_linux.sh         # linuxdeployqt
+│   └── README.md
+├── models/
+│   ├── cocktailmodel.h/.cpp    # QAbstractListModel (ЛР5)
+│   ├── cocktailrepository.h/.cpp # SQLite-слой (ЛР11)
+│   ├── cocktailio.h/.cpp       # JSON/CSV/XML, backup (ЛР10, ЛР14)
+│   └── cocktailimportworker.h/.cpp # фоновый импорт CSV (ЛР9)
+└── src/
+    ├── main.cpp                # QApplication, журнал, метатипы
+    ├── mainwindow.h/.cpp       # окно, вкладки, CRUD, сеть, погода
+    ├── addcocktaildialog.h/.cpp # диалог и валидаторы (ЛР4, ЛР15)
+    ├── cocktaildelegate.h/.cpp # делегат списка (ЛР5)
+    ├── strengthchartwidget.h/.cpp # интерактивный график (ЛР6)
+    ├── digitfilter.h/.cpp      # фильтр «только цифры» (ЛР7)
+    ├── hotkeyfilter.h/.cpp     # Ctrl+F на уровне qApp (ЛР7)
+    ├── spinnerwidget.h/.cpp    # спиннер Q_PROPERTY (ЛР8)
+    ├── notificationwidget.h/.cpp # всплывающие уведомления (ЛР8)
+    ├── cocktailshare.h/.cpp    # UDP-обмен (ЛР12)
+    ├── shareprotocol.h/.cpp    # протокол датаграмм (ЛР12)
+    ├── weatherclient.h/.cpp    # HTTP-запросы и кэш (ЛР13)
+    ├── weatherdata.h/.cpp      # разбор JSON погоды (ЛР13)
+    ├── logger.h/.cpp           # файловый журнал (ЛР15)
+    └── platformservices.h/.cpp # трей, пути, кодировки (ЛР17)
+```
+
+**Назначение слоёв:**
+
+*   `models/` — данные и хранение: модель списка, SQLite, файловые форматы, парсер CSV. Слой не зависит от конкретных виджетов.
+*   `src/` — представление и сервисы: главное окно, диалоги, кастомные виджеты, сеть, погода, журнал, платформа.
+*   `deploy/` — сборочные сценарии; `examples/` — тестовые данные.
+
+Поток данных: форма → `AddCocktailDialog` → `MainWindow` → `CocktailRepository` (SQLite) → `CocktailModel` → `QListView`/`StrengthChartWidget`. Экспорт идёт из `CocktailRepository` через `CocktailIO`, импорт CSV — через `CocktailImportWorker` в отдельном потоке. Сеть и погода — независимые сервисы, которые не хранят данные коллекции.
+
+---
+*Дата последнего обновления: 9 декабря 2026 г.*

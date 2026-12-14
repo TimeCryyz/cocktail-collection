@@ -1,6 +1,10 @@
 build/
+build-cmake/
+dist/
 debug/
 release/
+CMakeCache.txt
+CMakeFiles/
 *.o
 *.obj
 *.exe
@@ -18,7 +22,11 @@ Thumbs.db
 *.db
 *.db-journal
 backups/
+logs/
+cache/
+*.log
 cocktails_export.json
 cocktails_export.csv
+cocktails_export.xml
 
 .qtcreator/

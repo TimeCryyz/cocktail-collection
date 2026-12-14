@@ -2,16 +2,22 @@
 
 #include "addcocktaildialog.h"
 #include "cocktaildelegate.h"
+#include "cocktailshare.h"
 #include "hotkeyfilter.h"
+#include "logger.h"
 #include "notificationwidget.h"
+#include "platformservices.h"
+#include "shareprotocol.h"
 #include "spinnerwidget.h"
 #include "strengthchartwidget.h"
+#include "weatherclient.h"
 #include "models/cocktailimportworker.h"
 #include "models/cocktailio.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDebug>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -20,17 +26,21 @@
 #include <QFileSystemWatcher>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHostAddress>
 #include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QListView>
 #include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QSqlError>
 #include <QSqlTableModel>
@@ -63,12 +73,24 @@ MainWindow::MainWindow(QWidget *parent)
     setupImportThread();
     setupDatabase();
     setupFileTab();
+    setupWeatherTab();
+    setupShareTab();
     setupAutosave();
 
     m_hotkeyFilter = new HotkeyFilter(this);
     qApp->installEventFilter(m_hotkeyFilter);
     connect(m_hotkeyFilter, &HotkeyFilter::findRequested,
             this, &MainWindow::onFindRequested);
+
+    m_services = new PlatformServices(this);
+    connect(m_services, &PlatformServices::showRequested,
+            this, &MainWindow::onTrayShow);
+    connect(m_services, &PlatformServices::quitRequested,
+            this, &MainWindow::onTrayQuit);
+    connect(m_services, &PlatformServices::logLine, this, [this](const QString &line) {
+        log(line);
+    });
+    m_services->initTray();
 
     m_timer = new QTimer(this);
     m_timer->setInterval(2000);
@@ -279,6 +301,14 @@ void MainWindow::setupMenu()
     connect(m_importJsonAction, &QAction::triggered, this, &MainWindow::onImportJson);
     fileMenu->addAction(m_importJsonAction);
 
+    m_exportXmlAction = new QAction(QStringLiteral("Экспорт XML…"), this);
+    connect(m_exportXmlAction, &QAction::triggered, this, &MainWindow::onExportXml);
+    fileMenu->addAction(m_exportXmlAction);
+
+    m_importXmlAction = new QAction(QStringLiteral("Импорт XML…"), this);
+    connect(m_importXmlAction, &QAction::triggered, this, &MainWindow::onImportXml);
+    fileMenu->addAction(m_importXmlAction);
+
     m_backupAction = new QAction(QStringLiteral("Резервная копия"), this);
     connect(m_backupAction, &QAction::triggered, this, &MainWindow::onBackup);
     fileMenu->addAction(m_backupAction);
@@ -322,10 +352,15 @@ void MainWindow::setupMenu()
     QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("&Справка"));
     QAction *aboutAction = helpMenu->addAction(QStringLiteral("О программе"));
     connect(aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
+    QAction *platformAction = helpMenu->addAction(QStringLiteral("Сведения о платформе"));
+    connect(platformAction, &QAction::triggered, this, &MainWindow::showPlatformInfo);
+    QAction *trayAction = helpMenu->addAction(QStringLiteral("Свернуть в трей"));
+    connect(trayAction, &QAction::triggered, this, &MainWindow::hideToTray);
 
     m_busyActions = {m_addAction, m_deleteAction, m_saveAction, m_clearAction,
                      m_importCsvAction, m_exportJsonAction, m_exportCsvAction,
-                     m_importJsonAction, m_backupAction};
+                     m_importJsonAction, m_exportXmlAction, m_importXmlAction,
+                     m_backupAction};
 }
 
 void MainWindow::setupToolBar()
@@ -341,6 +376,7 @@ void MainWindow::setupToolBar()
     toolBar->addSeparator();
     toolBar->addAction(m_importCsvAction);
     toolBar->addAction(m_exportJsonAction);
+    toolBar->addAction(m_exportXmlAction);
     toolBar->addAction(m_backupAction);
     toolBar->addSeparator();
 
@@ -472,6 +508,141 @@ void MainWindow::setupFileTab()
     }
 }
 
+void MainWindow::setupWeatherTab()
+{
+    auto *page = new QWidget(m_rightTabs);
+    auto *layout = new QVBoxLayout(page);
+
+    auto *cityRow = new QHBoxLayout();
+    m_weatherCity = new QLineEdit(page);
+    m_weatherCity->setPlaceholderText(QStringLiteral("Город, например Москва"));
+    m_weatherCity->setText(QStringLiteral("Москва"));
+    m_weatherFetchBtn = new QPushButton(QStringLiteral("Узнать погоду"), page);
+    m_weatherCacheBtn = new QPushButton(QStringLiteral("Из кэша"), page);
+    cityRow->addWidget(new QLabel(QStringLiteral("Город:"), page));
+    cityRow->addWidget(m_weatherCity, 1);
+    cityRow->addWidget(m_weatherFetchBtn);
+    cityRow->addWidget(m_weatherCacheBtn);
+    layout->addLayout(cityRow);
+
+    m_weatherHeadline = new QLabel(QStringLiteral("Погода не загружена"), page);
+    m_weatherHeadline->setStyleSheet(QStringLiteral("font-size:18px; font-weight:bold;"));
+    m_weatherHeadline->setWordWrap(true);
+    layout->addWidget(m_weatherHeadline);
+
+    m_weatherDetails = new QLabel(page);
+    m_weatherDetails->setWordWrap(true);
+    layout->addWidget(m_weatherDetails);
+
+    m_weatherSource = new QLabel(page);
+    m_weatherSource->setWordWrap(true);
+    layout->addWidget(m_weatherSource);
+
+    m_weatherAdvice = new QLabel(page);
+    m_weatherAdvice->setWordWrap(true);
+    m_weatherAdvice->setStyleSheet(QStringLiteral("QLabel { background:#f0f4fa; padding:8px; }"));
+    layout->addWidget(m_weatherAdvice);
+    layout->addStretch();
+
+    connect(m_weatherFetchBtn, &QPushButton::clicked,
+            this, &MainWindow::onWeatherRequest);
+    connect(m_weatherCacheBtn, &QPushButton::clicked,
+            this, &MainWindow::onWeatherFromCache);
+
+    m_rightTabs->addTab(page, QStringLiteral("Погода"));
+
+    m_weather = new WeatherClient(this);
+    connect(m_weather, &WeatherClient::weatherReceived,
+            this, &MainWindow::onWeatherReceived);
+    connect(m_weather, &WeatherClient::requestFailed,
+            this, &MainWindow::onWeatherFailed);
+    connect(m_weather, &WeatherClient::stageChanged, this, [this](const QString &stage) {
+        statusBar()->showMessage(stage, 3000);
+    });
+    connect(m_weather, &WeatherClient::logLine, this, [this](const QString &line) {
+        log(line);
+    });
+}
+
+void MainWindow::setupShareTab()
+{
+    auto *page = new QWidget(m_rightTabs);
+    auto *layout = new QVBoxLayout(page);
+
+    auto *settingsRow = new QHBoxLayout();
+    m_shareNameEdit = new QLineEdit(page);
+    m_shareNameEdit->setText(QStringLiteral("Коктейли"));
+    m_sharePortSpin = new QSpinBox(page);
+    m_sharePortSpin->setRange(1024, 65535);
+    m_sharePortSpin->setValue(ShareProtocol::kDefaultChatPort);
+    m_shareStartBtn = new QPushButton(QStringLiteral("Запустить"), page);
+    m_shareStopBtn = new QPushButton(QStringLiteral("Остановить"), page);
+    m_shareDiscoverBtn = new QPushButton(QStringLiteral("Найти соседей"), page);
+    settingsRow->addWidget(new QLabel(QStringLiteral("Имя:"), page));
+    settingsRow->addWidget(m_shareNameEdit, 1);
+    settingsRow->addWidget(new QLabel(QStringLiteral("Порт:"), page));
+    settingsRow->addWidget(m_sharePortSpin);
+    settingsRow->addWidget(m_shareStartBtn);
+    settingsRow->addWidget(m_shareStopBtn);
+    settingsRow->addWidget(m_shareDiscoverBtn);
+    layout->addLayout(settingsRow);
+
+    m_sharePeers = new QListWidget(page);
+    m_sharePeers->setMaximumHeight(100);
+    layout->addWidget(new QLabel(QStringLiteral("Соседи в сети"), page));
+    layout->addWidget(m_sharePeers);
+
+    auto *targetRow = new QHBoxLayout();
+    m_shareTargetEdit = new QLineEdit(page);
+    m_shareTargetEdit->setPlaceholderText(QStringLiteral("IP адресата"));
+    m_shareTargetPort = new QSpinBox(page);
+    m_shareTargetPort->setRange(1024, 65535);
+    m_shareTargetPort->setValue(ShareProtocol::kDefaultChatPort);
+    targetRow->addWidget(new QLabel(QStringLiteral("Адресат:"), page));
+    targetRow->addWidget(m_shareTargetEdit, 1);
+    targetRow->addWidget(m_shareTargetPort);
+    layout->addLayout(targetRow);
+
+    auto *messageRow = new QHBoxLayout();
+    m_shareMessageEdit = new QLineEdit(page);
+    m_shareMessageEdit->setPlaceholderText(QStringLiteral("Текст сообщения или рецепта"));
+    m_shareSendTextBtn = new QPushButton(QStringLiteral("Отправить текст"), page);
+    m_shareSendRecipeBtn = new QPushButton(QStringLiteral("Отправить рецепт"), page);
+    messageRow->addWidget(m_shareMessageEdit, 1);
+    messageRow->addWidget(m_shareSendTextBtn);
+    messageRow->addWidget(m_shareSendRecipeBtn);
+    layout->addLayout(messageRow);
+
+    m_shareLog = new QPlainTextEdit(page);
+    m_shareLog->setReadOnly(true);
+    m_shareLog->setPlaceholderText(QStringLiteral("Журнал обмена по UDP"));
+    layout->addWidget(m_shareLog, 1);
+
+    m_rightTabs->addTab(page, QStringLiteral("Сеть"));
+
+    m_share = new CocktailShare(this);
+    connect(m_shareStartBtn, &QPushButton::clicked, this, &MainWindow::onShareStart);
+    connect(m_shareStopBtn, &QPushButton::clicked, this, &MainWindow::onShareStop);
+    connect(m_shareDiscoverBtn, &QPushButton::clicked, this, &MainWindow::onShareDiscover);
+    connect(m_shareSendTextBtn, &QPushButton::clicked, this, &MainWindow::onShareSendText);
+    connect(m_shareSendRecipeBtn, &QPushButton::clicked, this, &MainWindow::onShareSendRecipe);
+    connect(m_share, &CocktailShare::peerFound, this, &MainWindow::onSharePeerFound);
+    connect(m_share, &CocktailShare::peerLeft, this, &MainWindow::onSharePeerLeft);
+    connect(m_share, &CocktailShare::messageReceived,
+            this, &MainWindow::onShareMessageReceived);
+    connect(m_share, &CocktailShare::deliveryConfirmed,
+            this, &MainWindow::onShareDeliveryConfirmed);
+    connect(m_share, &CocktailShare::networkError, this, [this](const QString &message) {
+        onShareLog(QStringLiteral("[ERROR] %1").arg(message));
+    });
+    connect(m_share, &CocktailShare::logLine, this, &MainWindow::onShareLog);
+
+    m_shareStopBtn->setEnabled(false);
+    m_shareDiscoverBtn->setEnabled(false);
+    m_shareSendTextBtn->setEnabled(false);
+    m_shareSendRecipeBtn->setEnabled(false);
+}
+
 void MainWindow::reloadCocktails()
 {
     if (!m_dbReady)
@@ -586,14 +757,13 @@ void MainWindow::showToast(const QString &text)
 {
     if (m_toast)
         m_toast->showAnimated(text);
+    if (m_services)
+        m_services->notify(QStringLiteral("CocktailCollection"), text);
 }
 
 void MainWindow::log(const QString &message)
 {
-    QTextStream out(stdout);
-    out.setEncoding(QStringConverter::Utf8);
-    out << message << '\n';
-    out.flush();
+    qInfo().noquote() << message;
 }
 
 void MainWindow::onAddCocktail()
@@ -723,11 +893,15 @@ void MainWindow::onSettings()
                        "База данных:\n%1\n\n"
                        "Каталог данных:\n%2\n\n"
                        "Экспорт JSON по умолчанию:\n%3\n\n"
+                       "Журнал приложения:\n%4\n\n"
+                       "Платформа: %5\n\n"
                        "Формат CSV для импорта:\n"
                        "name;ingredients;strength;volume")
             .arg(m_dbReady ? m_repository.path() : QStringLiteral("база не подключена"),
                  CocktailIO::dataDirectory(),
-                 CocktailIO::defaultJsonPath());
+                 CocktailIO::defaultJsonPath(),
+                 Logger::filePath(),
+                 PlatformServices::platformName());
     QMessageBox::information(this, QStringLiteral("Настройки"), text);
 }
 
@@ -991,6 +1165,59 @@ void MainWindow::onExportCsv()
     log(QStringLiteral("[EXPORT] CSV: %1").arg(path));
 }
 
+void MainWindow::onExportXml()
+{
+    if (!m_dbReady || m_importing)
+        return;
+
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Экспорт XML"), CocktailIO::defaultXmlPath(),
+        QStringLiteral("XML (*.xml)"));
+    if (path.isEmpty())
+        return;
+
+    QString error;
+    if (!CocktailIO::exportXml(path, m_allCocktails, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Экспорт XML"), error);
+        return;
+    }
+
+    refreshFileTree();
+    m_fileInfoLabel->setText(CocktailIO::formatFileInfo(path));
+    showToast(QStringLiteral("Экспорт XML: %1").arg(QFileInfo(path).fileName()));
+    log(QStringLiteral("[EXPORT] XML: %1").arg(path));
+}
+
+void MainWindow::onImportXml()
+{
+    if (!m_dbReady || m_importing)
+        return;
+
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Импорт XML"), CocktailIO::dataDirectory(),
+        QStringLiteral("XML (*.xml);;Все файлы (*)"));
+    if (path.isEmpty())
+        return;
+
+    QList<Cocktail> cocktails;
+    QString error;
+    if (!CocktailIO::importXml(path, &cocktails, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Импорт XML"), error);
+        return;
+    }
+
+    int inserted = 0;
+    if (!m_repository.bulkInsert(cocktails, &inserted, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Импорт XML"), error);
+        return;
+    }
+
+    reloadCocktails();
+    refreshFileTree();
+    showToast(QStringLiteral("Импортировано %1 коктейлей из XML").arg(inserted));
+    log(QStringLiteral("[IMPORT] XML: %1 коктейлей").arg(inserted));
+}
+
 void MainWindow::onBackup()
 {
     if (!m_dbReady)
@@ -1058,6 +1285,289 @@ void MainWindow::onDataDirectoryChanged(const QString &path)
     refreshFileTree();
 }
 
+void MainWindow::onWeatherRequest()
+{
+    if (!m_weather)
+        return;
+
+    const QString city = m_weatherCity->text().trimmed();
+    if (city.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("Погода"),
+                             QStringLiteral("Введите название города."));
+        return;
+    }
+
+    m_weatherHeadline->setText(QStringLiteral("Загрузка погоды…"));
+    m_weatherDetails->clear();
+    m_weatherSource->setText(QStringLiteral("Выполняется HTTP-запрос"));
+    m_weatherAdvice->clear();
+    m_weather->requestWeather(city);
+    log(QStringLiteral("[WEATHER] запрос для города %1").arg(city));
+}
+
+void MainWindow::onWeatherFromCache()
+{
+    if (!m_weather)
+        return;
+
+    const QString city = m_weatherCity->text().trimmed();
+    WeatherData data;
+    QString error;
+    QDateTime savedAt;
+    if (!m_weather->loadFromCache(city, &data, &error, &savedAt)) {
+        QMessageBox::warning(this, QStringLiteral("Погода"), error);
+        return;
+    }
+
+    onWeatherReceived(data, true);
+    m_weatherSource->setText(
+        QStringLiteral("Данные из кэша, сохранены %1")
+            .arg(savedAt.toString(QStringLiteral("dd.MM.yyyy HH:mm"))));
+}
+
+void MainWindow::onWeatherReceived(const WeatherData &data, bool fromCache)
+{
+    if (!data.valid)
+        return;
+
+    m_weatherHeadline->setText(
+        QStringLiteral("%1: %2 °C").arg(data.city,
+                                         QLocale().toString(data.temperature, 'f', 1)));
+    m_weatherDetails->setText(
+        QStringLiteral("%1\nОщущается как %2 °C · влажность %3% · давление %4 гПа · "
+                       "ветер %5 м/с\nНаблюдение: %6")
+            .arg(data.description,
+                 QLocale().toString(data.feelsLike, 'f', 1))
+            .arg(data.humidity)
+            .arg(QLocale().toString(data.pressure, 'f', 1))
+            .arg(QLocale().toString(data.windSpeed, 'f', 1))
+            .arg(data.observedAt.toString(QStringLiteral("dd.MM.yyyy HH:mm"))));
+    m_weatherSource->setText(fromCache
+                                 ? QStringLiteral("Источник: кэш (сеть недоступна)")
+                                 : QStringLiteral("Источник: Open-Meteo (сеть)"));
+    m_weatherAdvice->setText(QStringLiteral("Подсказка: %1").arg(data.advice()));
+    log(QStringLiteral("[WEATHER] %1").arg(data.summary()));
+}
+
+void MainWindow::onWeatherFailed(const QString &message)
+{
+    m_weatherHeadline->setText(QStringLiteral("Погода недоступна"));
+    m_weatherDetails->setText(message);
+    m_weatherSource->setText(QStringLiteral("Можно нажать «Из кэша», если запрос уже "
+                                            "выполнялся ранее"));
+    m_weatherAdvice->clear();
+    qWarning() << "Ошибка погоды:" << message;
+}
+
+void MainWindow::onShareStart()
+{
+    if (!m_share)
+        return;
+
+    QString error;
+    const QString name = m_shareNameEdit->text().trimmed().isEmpty()
+                             ? QStringLiteral("Коктейли")
+                             : m_shareNameEdit->text().trimmed();
+    if (!m_share->start(name, quint16(m_sharePortSpin->value()), &error)) {
+        QMessageBox::warning(this, QStringLiteral("Сеть"), error);
+        onShareLog(QStringLiteral("[ERROR] %1").arg(error));
+        return;
+    }
+
+    m_shareStartBtn->setEnabled(false);
+    m_shareStopBtn->setEnabled(true);
+    m_shareDiscoverBtn->setEnabled(true);
+    m_shareSendTextBtn->setEnabled(true);
+    m_shareSendRecipeBtn->setEnabled(true);
+    onShareLog(QStringLiteral("[START] имя «%1», порт %2")
+                   .arg(name)
+                   .arg(m_sharePortSpin->value()));
+    statusBar()->showMessage(QStringLiteral("Сетевой обмен запущен"), 3000);
+}
+
+void MainWindow::onShareStop()
+{
+    if (!m_share)
+        return;
+
+    m_share->stop();
+    m_sharePeers->clear();
+    m_peerById.clear();
+    m_shareStartBtn->setEnabled(true);
+    m_shareStopBtn->setEnabled(false);
+    m_shareDiscoverBtn->setEnabled(false);
+    m_shareSendTextBtn->setEnabled(false);
+    m_shareSendRecipeBtn->setEnabled(false);
+    onShareLog(QStringLiteral("[STOP] сетевой обмен остановлен"));
+    statusBar()->showMessage(QStringLiteral("Сетевой обмен остановлен"), 3000);
+}
+
+void MainWindow::onShareDiscover()
+{
+    if (m_share && m_share->isRunning()) {
+        m_share->discover();
+        onShareLog(QStringLiteral("[DISCOVER] поиск соседей"));
+    }
+}
+
+void MainWindow::onShareSendText()
+{
+    if (!m_share || !m_share->isRunning()) {
+        QMessageBox::warning(this, QStringLiteral("Сеть"),
+                             QStringLiteral("Сначала запустите сетевой обмен."));
+        return;
+    }
+
+    const QString text = m_shareMessageEdit->text().trimmed();
+    if (text.isEmpty())
+        return;
+
+    QHostAddress address;
+    quint16 port = quint16(m_shareTargetPort->value());
+
+    if (!m_shareTargetEdit->text().trimmed().isEmpty()) {
+        if (!address.setAddress(m_shareTargetEdit->text().trimmed())) {
+            QMessageBox::warning(this, QStringLiteral("Сеть"),
+                                 QStringLiteral("Некорректный IP-адрес."));
+            return;
+        }
+    } else if (m_sharePeers->currentItem()) {
+        const QString id = m_sharePeers->currentItem()->data(Qt::UserRole).toString();
+        if (m_peerById.contains(id)) {
+            const Peer peer = m_peerById.value(id);
+            address = peer.address;
+            port = peer.port;
+        }
+    }
+
+    if (address.isNull()) {
+        QMessageBox::warning(this, QStringLiteral("Сеть"),
+                             QStringLiteral("Выберите соседа или введите IP-адрес."));
+        return;
+    }
+
+    QString error;
+    const QString id = m_share->sendMessage(address, port, text, true, &error);
+    if (id.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("Сеть"), error);
+        return;
+    }
+
+    onShareLog(QStringLiteral("[SEND] %1:%2 · %3").arg(address.toString()).arg(port).arg(text));
+    m_shareMessageEdit->clear();
+}
+
+void MainWindow::onShareSendRecipe()
+{
+    Cocktail cocktail;
+    if (!currentCocktail(&cocktail)) {
+        QMessageBox::warning(this, QStringLiteral("Сеть"),
+                             QStringLiteral("Выберите коктейль в списке."));
+        return;
+    }
+
+    m_shareMessageEdit->setText(
+        QStringLiteral("Рецепт: %1\nИнгредиенты: %2\nКрепость: %3%\nОбъём: %4 мл")
+            .arg(cocktail.name, cocktail.ingredients)
+            .arg(cocktail.strength)
+            .arg(cocktail.volume));
+    onShareSendText();
+}
+
+void MainWindow::onSharePeerFound(const QString &id, const QString &name,
+                                  const QHostAddress &address, quint16 port)
+{
+    const bool known = m_peerById.contains(id);
+    m_peerById.insert(id, Peer{name, address, port});
+
+    if (!known) {
+        auto *item = new QListWidgetItem(
+            QStringLiteral("%1 — %2:%3").arg(name, address.toString()).arg(port),
+            m_sharePeers);
+        item->setData(Qt::UserRole, id);
+        onShareLog(QStringLiteral("[PEER] обнаружен %1 (%2:%3)")
+                       .arg(name, address.toString())
+                       .arg(port));
+    }
+
+    if (m_shareTargetEdit->text().trimmed().isEmpty()) {
+        m_shareTargetEdit->setText(address.toString());
+        m_shareTargetPort->setValue(port);
+    }
+}
+
+void MainWindow::onSharePeerLeft(const QString &id, const QString &name)
+{
+    m_peerById.remove(id);
+    for (int i = 0; i < m_sharePeers->count(); ++i) {
+        if (m_sharePeers->item(i)->data(Qt::UserRole).toString() == id) {
+            delete m_sharePeers->takeItem(i);
+            break;
+        }
+    }
+    onShareLog(QStringLiteral("[PEER] %1 вышел из сети").arg(name));
+}
+
+void MainWindow::onShareMessageReceived(const QString &fromName, const QString &text,
+                                        const QHostAddress &sender, quint16 senderPort,
+                                        const QString &messageId)
+{
+    Q_UNUSED(messageId)
+    onShareLog(QStringLiteral("[RECV] %1 (%2:%3): %4")
+                   .arg(fromName, sender.toString())
+                   .arg(senderPort)
+                   .arg(text));
+    showToast(QStringLiteral("Сообщение от %1").arg(fromName));
+}
+
+void MainWindow::onShareDeliveryConfirmed(const QString &messageId)
+{
+    onShareLog(QStringLiteral("[ACK] доставлено, код %1").arg(messageId.left(8)));
+}
+
+void MainWindow::onShareLog(const QString &line)
+{
+    if (m_shareLog)
+        m_shareLog->appendPlainText(line);
+    log(line);
+}
+
+void MainWindow::showPlatformInfo()
+{
+    const QString text =
+        QStringLiteral("Платформа: %1\n\n%2\n\n%3\n\n%4")
+            .arg(PlatformServices::platformName(),
+                 PlatformServices::pathReport(),
+                 PlatformServices::encodingReport(),
+                 PlatformServices::hotkeyHint());
+    QMessageBox::information(this, QStringLiteral("Сведения о платформе"), text);
+}
+
+void MainWindow::hideToTray()
+{
+    if (m_services && m_services->trayAvailable()) {
+        hide();
+        m_services->notify(QStringLiteral("CocktailCollection"),
+                           QStringLiteral("Окно свёрнуто в трей"));
+        return;
+    }
+
+    statusBar()->showMessage(QStringLiteral("Системный трей недоступен"), 3000);
+}
+
+void MainWindow::onTrayShow()
+{
+    showNormal();
+    raise();
+    activateWindow();
+}
+
+void MainWindow::onTrayQuit()
+{
+    m_forceQuit = true;
+    close();
+}
+
 void MainWindow::showAbout()
 {
     QMessageBox::about(
@@ -1065,23 +1575,30 @@ void MainWindow::showAbout()
         QStringLiteral("<h2>Сквозной проект</h2>"
                        "<p><b>Тема:</b> Коллекция рецептов коктейлей (Вариант 15)</p>"
                        "<p><b>Студент:</b> Филатов Вячеслав Викторович</p>"
-                       "<p>Интегрированы ЛР2–ЛР11: Model-View, делегат, QPainter, "
-                       "анимации, QThread, файлы JSON/CSV и SQLite.</p>"));
+                       "<p>Интегрированы ЛР2–ЛР17: Model-View, делегат, QPainter, "
+                       "анимации, QThread, файлы JSON/CSV/XML, SQLite, UDP-обмен, "
+                       "HTTP-погода, журналирование, CMake и кроссплатформенный трей.</p>"));
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    const QString question = m_importing
-                                 ? QStringLiteral("Импорт ещё идёт. Отменить его и выйти?")
-                                 : QStringLiteral("Завершить работу с коллекцией?");
-    if (QMessageBox::question(this, QStringLiteral("Выход"), question)
-        != QMessageBox::Yes) {
-        event->ignore();
-        return;
+    if (!m_forceQuit) {
+        const QString question =
+            m_importing
+                ? QStringLiteral("Импорт ещё идёт. Отменить его и выйти?")
+                : QStringLiteral("Завершить работу с коллекцией?");
+        if (QMessageBox::question(this, QStringLiteral("Выход"), question)
+            != QMessageBox::Yes) {
+            event->ignore();
+            return;
+        }
     }
 
     if (m_importing)
         onCancelImport();
+
+    if (m_share)
+        m_share->stop();
 
     if (m_sqlModel && m_sqlModel->isDirty())
         m_sqlModel->revertAll();
