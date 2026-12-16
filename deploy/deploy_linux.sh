@@ -14,5 +14,8 @@ if command -v linuxdeployqt >/dev/null 2>&1; then
     linuxdeployqt "$DIST_DIR/cocktail-collection" -appimage
     echo "Готово: AppImage в каталоге dist/"
 else
-    echo "linuxdeployqt не найден: бинарник лежит в dist/, зависимости нужно собрать вручную."
+    echo "linuxdeployqt не найден: бинарник лежит в dist/, зависимости Qt должны быть в системе."
 fi
+
+chmod +x run_linux.sh 2>/dev/null || true
+echo "Запуск из dist: ./run_linux.sh"

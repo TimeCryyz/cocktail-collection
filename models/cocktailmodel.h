@@ -13,6 +13,10 @@ struct Cocktail
     QString ingredients;
     int strength = 0;
     int volume = 0;
+    QString kind = QStringLiteral("Коктейль");
+    QString instructions;
+    QString source = QStringLiteral("Добавлено вручную");
+    int calories = 0;
 };
 
 Q_DECLARE_METATYPE(Cocktail)

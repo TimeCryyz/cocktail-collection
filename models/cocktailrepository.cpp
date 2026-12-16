@@ -94,11 +94,74 @@ bool CocktailRepository::ensureSchema(QString *error)
         "ingredients TEXT,"
         "strength INTEGER NOT NULL DEFAULT 0,"
         "volume INTEGER NOT NULL DEFAULT 0,"
+        "kind TEXT NOT NULL DEFAULT 'Коктейль',"
+        "instructions TEXT,"
+        "source TEXT NOT NULL DEFAULT 'Добавлено вручную',"
+        "calories INTEGER NOT NULL DEFAULT 0,"
         "created_at TEXT NOT NULL)");
     if (!query.exec(createTable)) {
         setError(error, QStringLiteral("Не удалось создать таблицу cocktails: %1")
                            .arg(query.lastError().text()));
         return false;
+    }
+
+    // Миграция старой базы: добавляем поля типа и приготовления.
+    QSqlQuery info(connection());
+    if (!info.exec(QStringLiteral("PRAGMA table_info(cocktails)"))) {
+        setError(error, QStringLiteral("Не удалось проверить схему cocktails: %1")
+                           .arg(info.lastError().text()));
+        return false;
+    }
+    bool hasKind = false;
+    bool hasInstructions = false;
+    bool hasSource = false;
+    bool hasCalories = false;
+    while (info.next()) {
+        const QString column = info.value(1).toString();
+        if (column == QLatin1String("kind"))
+            hasKind = true;
+        else if (column == QLatin1String("instructions"))
+            hasInstructions = true;
+        else if (column == QLatin1String("source"))
+            hasSource = true;
+        else if (column == QLatin1String("calories"))
+            hasCalories = true;
+    }
+    if (!hasKind) {
+        QSqlQuery alter(connection());
+        if (!alter.exec(QStringLiteral(
+                "ALTER TABLE cocktails ADD COLUMN kind TEXT NOT NULL DEFAULT 'Коктейль'"))) {
+            setError(error, QStringLiteral("Не удалось добавить колонку kind: %1")
+                               .arg(alter.lastError().text()));
+            return false;
+        }
+    }
+    if (!hasInstructions) {
+        QSqlQuery alter(connection());
+        if (!alter.exec(QStringLiteral("ALTER TABLE cocktails ADD COLUMN instructions TEXT"))) {
+            setError(error, QStringLiteral("Не удалось добавить колонку instructions: %1")
+                               .arg(alter.lastError().text()));
+            return false;
+        }
+    }
+    if (!hasSource) {
+        QSqlQuery alter(connection());
+        if (!alter.exec(QStringLiteral(
+                "ALTER TABLE cocktails ADD COLUMN source TEXT NOT NULL "
+                "DEFAULT 'Добавлено вручную'"))) {
+            setError(error, QStringLiteral("Не удалось добавить колонку source: %1")
+                               .arg(alter.lastError().text()));
+            return false;
+        }
+    }
+    if (!hasCalories) {
+        QSqlQuery alter(connection());
+        if (!alter.exec(QStringLiteral(
+                "ALTER TABLE cocktails ADD COLUMN calories INTEGER NOT NULL DEFAULT 0"))) {
+            setError(error, QStringLiteral("Не удалось добавить колонку calories: %1")
+                               .arg(alter.lastError().text()));
+            return false;
+        }
     }
 
     const QString createIndex = QStringLiteral(
@@ -116,7 +179,7 @@ QList<Cocktail> CocktailRepository::allCocktails(QString *error) const
     QList<Cocktail> result;
     QSqlQuery query(connection());
     if (!query.exec(QStringLiteral(
-            "SELECT id, name, ingredients, strength, volume "
+            "SELECT id, name, ingredients, strength, volume, kind, instructions, source, calories "
             "FROM cocktails ORDER BY name COLLATE NOCASE"))) {
         setError(error, QStringLiteral("Не удалось прочитать коктейли: %1")
                            .arg(query.lastError().text()));
@@ -130,6 +193,14 @@ QList<Cocktail> CocktailRepository::allCocktails(QString *error) const
         cocktail.ingredients = query.value(2).toString();
         cocktail.strength = query.value(3).toInt();
         cocktail.volume = query.value(4).toInt();
+        cocktail.kind = query.value(5).toString();
+        if (cocktail.kind.isEmpty())
+            cocktail.kind = QStringLiteral("Коктейль");
+        cocktail.instructions = query.value(6).toString();
+        cocktail.source = query.value(7).toString();
+        if (cocktail.source.isEmpty())
+            cocktail.source = QStringLiteral("Добавлено вручную");
+        cocktail.calories = query.value(8).toInt();
         result.append(cocktail);
     }
     return result;
@@ -139,13 +210,17 @@ bool CocktailRepository::addCocktail(const Cocktail &cocktail, int *newId, QStri
 {
     QSqlQuery query(connection());
     query.prepare(QStringLiteral(
-        "INSERT INTO cocktails (name, ingredients, strength, volume, created_at) "
-        "VALUES (?, ?, ?, ?, ?)"));
+        "INSERT INTO cocktails (name, ingredients, strength, volume, kind, instructions, source, calories, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"));
     query.bindValue(0, cocktail.name);
     query.bindValue(1, cocktail.ingredients);
     query.bindValue(2, cocktail.strength);
     query.bindValue(3, cocktail.volume);
-    query.bindValue(4, QDateTime::currentDateTime().toString(Qt::ISODate));
+    query.bindValue(4, cocktail.kind);
+    query.bindValue(5, cocktail.instructions);
+    query.bindValue(6, cocktail.source);
+    query.bindValue(7, cocktail.calories);
+    query.bindValue(8, QDateTime::currentDateTime().toString(Qt::ISODate));
 
     if (!query.exec()) {
         setError(error, QStringLiteral("Не удалось добавить коктейль: %1")
@@ -166,13 +241,17 @@ bool CocktailRepository::updateCocktail(const Cocktail &cocktail, QString *error
 
     QSqlQuery query(connection());
     query.prepare(QStringLiteral(
-        "UPDATE cocktails SET name = ?, ingredients = ?, strength = ?, volume = ? "
-        "WHERE id = ?"));
+        "UPDATE cocktails SET name = ?, ingredients = ?, strength = ?, volume = ?, "
+        "kind = ?, instructions = ?, source = ?, calories = ? WHERE id = ?"));
     query.bindValue(0, cocktail.name);
     query.bindValue(1, cocktail.ingredients);
     query.bindValue(2, cocktail.strength);
     query.bindValue(3, cocktail.volume);
-    query.bindValue(4, cocktail.id);
+    query.bindValue(4, cocktail.kind);
+    query.bindValue(5, cocktail.instructions);
+    query.bindValue(6, cocktail.source);
+    query.bindValue(7, cocktail.calories);
+    query.bindValue(8, cocktail.id);
 
     if (!query.exec()) {
         setError(error, QStringLiteral("Не удалось обновить коктейль: %1")
@@ -229,8 +308,8 @@ bool CocktailRepository::bulkInsert(const QList<Cocktail> &cocktails, int *inser
 
     QSqlQuery query(db);
     if (!query.prepare(QStringLiteral(
-            "INSERT INTO cocktails (name, ingredients, strength, volume, created_at) "
-            "VALUES (?, ?, ?, ?, ?)"))) {
+            "INSERT INTO cocktails (name, ingredients, strength, volume, kind, instructions, source, calories, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"))) {
         const QString message = query.lastError().text();
         db.rollback();
         setError(error, message);
@@ -244,7 +323,11 @@ bool CocktailRepository::bulkInsert(const QList<Cocktail> &cocktails, int *inser
         query.bindValue(1, cocktail.ingredients);
         query.bindValue(2, cocktail.strength);
         query.bindValue(3, cocktail.volume);
-        query.bindValue(4, createdAt);
+        query.bindValue(4, cocktail.kind);
+        query.bindValue(5, cocktail.instructions);
+        query.bindValue(6, cocktail.source);
+        query.bindValue(7, cocktail.calories);
+        query.bindValue(8, createdAt);
 
         if (!query.exec()) {
             const QString message = query.lastError().text();
@@ -278,8 +361,17 @@ bool CocktailRepository::seedIfEmpty(QString *error)
         return true;
 
     const QList<Cocktail> demo = {
-        {-1, QStringLiteral("Мохито"), QStringLiteral("Ром, мята, лайм, содовая"), 15, 250},
-        {-1, QStringLiteral("Маргарита"), QStringLiteral("Текила, ликер, сок лайма"), 25, 150}};
+        {-1, QStringLiteral("Мохито"), QStringLiteral("Ром, мята, лайм, содовая"), 15, 250,
+         QStringLiteral("Коктейль"),
+         QStringLiteral("Растереть мяту с лаймом, добавить ром и лёд, долить содовой и перемешать.")},
+        {-1, QStringLiteral("Маргарита"), QStringLiteral("Текила, ликер, сок лайма"), 25, 150,
+         QStringLiteral("Коктейль"),
+         QStringLiteral("Встряхнуть текилу, ликёр и сок лайма со льдом, перелить в бокал.")},
+        {-1, QStringLiteral("Омлет"), QStringLiteral("Яйца, молоко, соль, масло"), 0, 0,
+         QStringLiteral("Блюдо"),
+         QStringLiteral("Взбить яйца с молоком и солью, вылить на разогретую сковороду и "
+                        "готовить 3–5 минут."),
+         QStringLiteral("Добавлено вручную"), 300}};
     return bulkInsert(demo, nullptr, error);
 }
 
@@ -290,3 +382,4 @@ int CocktailRepository::count() const
         return query.value(0).toInt();
     return -1;
 }
+

@@ -78,6 +78,10 @@ bool CocktailIO::exportJson(const QString &path, const QList<Cocktail> &cocktail
         object["ingredients"] = cocktail.ingredients;
         object["strength"] = cocktail.strength;
         object["volume"] = cocktail.volume;
+        object["kind"] = cocktail.kind;
+        object["instructions"] = cocktail.instructions;
+        object["source"] = cocktail.source;
+        object["calories"] = cocktail.calories;
         array.append(object);
     }
 
@@ -161,6 +165,14 @@ bool CocktailIO::importJson(const QString &path, QList<Cocktail> *cocktails, QSt
         cocktail.ingredients = object.value("ingredients").toString();
         cocktail.strength = object.value("strength").toInt(0);
         cocktail.volume = object.value("volume").toInt(0);
+        cocktail.kind = object.value("kind").toString(QStringLiteral("Коктейль"));
+        if (cocktail.kind.isEmpty())
+            cocktail.kind = QStringLiteral("Коктейль");
+        cocktail.instructions = object.value("instructions").toString();
+        cocktail.source = object.value("source").toString(QStringLiteral("Добавлено вручную"));
+        if (cocktail.source.isEmpty())
+            cocktail.source = QStringLiteral("Добавлено вручную");
+        cocktail.calories = object.value("calories").toInt(0);
         loaded.append(cocktail);
     }
 
@@ -180,12 +192,16 @@ bool CocktailIO::exportCsv(const QString &path, const QList<Cocktail> &cocktails
 
     QTextStream out(&file);
     out.setEncoding(QStringConverter::Utf8);
-    out << "name;ingredients;strength;volume\n";
+    out << "name;ingredients;strength;volume;kind;instructions;source;calories\n";
     for (const Cocktail &cocktail : cocktails) {
         out << csvEscape(cocktail.name) << ';'
             << csvEscape(cocktail.ingredients) << ';'
             << cocktail.strength << ';'
-            << cocktail.volume << '\n';
+            << cocktail.volume << ';'
+            << csvEscape(cocktail.kind) << ';'
+            << csvEscape(cocktail.instructions) << ';'
+            << csvEscape(cocktail.source) << ';'
+            << cocktail.calories << '\n';
     }
     out.flush();
 
@@ -220,6 +236,10 @@ bool CocktailIO::exportXml(const QString &path, const QList<Cocktail> &cocktails
         writer.writeTextElement(QStringLiteral("ingredients"), cocktail.ingredients);
         writer.writeTextElement(QStringLiteral("strength"), QString::number(cocktail.strength));
         writer.writeTextElement(QStringLiteral("volume"), QString::number(cocktail.volume));
+        writer.writeTextElement(QStringLiteral("kind"), cocktail.kind);
+        writer.writeTextElement(QStringLiteral("instructions"), cocktail.instructions);
+        writer.writeTextElement(QStringLiteral("source"), cocktail.source);
+        writer.writeTextElement(QStringLiteral("calories"), QString::number(cocktail.calories));
         writer.writeEndElement();
     }
 
@@ -305,6 +325,14 @@ bool CocktailIO::importXml(const QString &path, QList<Cocktail> *cocktails, QStr
                 cocktail.strength = text.toInt();
             else if (name == QLatin1String("volume"))
                 cocktail.volume = text.toInt();
+            else if (name == QLatin1String("kind"))
+                cocktail.kind = text;
+            else if (name == QLatin1String("instructions"))
+                cocktail.instructions = text;
+            else if (name == QLatin1String("source"))
+                cocktail.source = text;
+            else if (name == QLatin1String("calories"))
+                cocktail.calories = text.toInt();
         }
 
         if (!cocktail.name.isEmpty())

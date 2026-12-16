@@ -17,6 +17,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QDir>
@@ -28,6 +29,9 @@
 #include <QHeaderView>
 #include <QHostAddress>
 #include <QItemSelectionModel>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -37,9 +41,13 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QSqlError>
@@ -48,12 +56,14 @@
 #include <QStringConverter>
 #include <QTabWidget>
 #include <QTableView>
+#include <QTextEdit>
 #include <QTextStream>
 #include <QThread>
 #include <QTimer>
 #include <QToolBar>
 #include <QTreeView>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -73,6 +83,7 @@ MainWindow::MainWindow(QWidget *parent)
     setupImportThread();
     setupDatabase();
     setupFileTab();
+    setupRecipeBookTab();
     setupWeatherTab();
     setupShareTab();
     setupAutosave();
@@ -92,11 +103,6 @@ MainWindow::MainWindow(QWidget *parent)
     });
     m_services->initTray();
 
-    m_timer = new QTimer(this);
-    m_timer->setInterval(2000);
-    connect(m_timer, &QTimer::timeout, this, &MainWindow::animateChart);
-    m_timer->start();
-
     log(QStringLiteral("[INIT] коллекция коктейлей запущена"));
 }
 
@@ -114,8 +120,21 @@ MainWindow::~MainWindow()
 
 void MainWindow::setupUi()
 {
-    setWindowTitle(QStringLiteral("Коллекция рецептов коктейлей (Вариант 15)"));
-    resize(1020, 720);
+    setWindowTitle(QStringLiteral("Книга рецептов: коктейли и блюда (Вариант 15)"));
+    resize(1180, 780);
+
+    QPalette pal = palette();
+    pal.setColor(QPalette::Highlight, QColor("#2F80ED"));
+    pal.setColor(QPalette::HighlightedText, Qt::white);
+    pal.setColor(QPalette::Base, Qt::white);
+    pal.setColor(QPalette::AlternateBase, QColor("#F5F8FC"));
+    setPalette(pal);
+    setStyleSheet(QStringLiteral(
+        "QListView::item, QListWidget::item { padding: 4px; }"
+        "QListView::item:selected, QListWidget::item:selected {"
+        " background: #DCEBFF; color: #12355B; }"
+        "QTabBar::tab { padding: 6px 12px; }"
+        "QTabBar::tab:selected { background: #E8F1FF; color: #12355B; }"));
 
     auto *centralWidget = new QWidget(this);
     auto *rootLayout = new QVBoxLayout(centralWidget);
@@ -147,23 +166,70 @@ void MainWindow::setupUi()
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(8);
 
-    m_listView = new QListView(left);
+    m_leftTabs = new QTabWidget(left);
+    auto *listPage = new QWidget(m_leftTabs);
+    auto *listLayout = new QVBoxLayout(listPage);
+    listLayout->setContentsMargins(0, 0, 0, 0);
+
+    m_listView = new QListView(listPage);
     m_model = new CocktailModel(this);
     m_listView->setModel(m_model);
     m_listView->setItemDelegate(new CocktailDelegate(m_listView));
     m_listView->setEditTriggers(QAbstractItemView::DoubleClicked);
     m_listView->setSelectionMode(QAbstractItemView::SingleSelection);
-    leftLayout->addWidget(m_listView, 2);
+    listLayout->addWidget(m_listView);
+    m_leftTabs->addTab(listPage, QStringLiteral("Список"));
 
-    m_chart = new StrengthChartWidget(left);
-    leftLayout->addWidget(m_chart, 1);
+    auto *cocktailChartPage = new QWidget(m_leftTabs);
+    auto *cocktailChartLayout = new QVBoxLayout(cocktailChartPage);
+    cocktailChartLayout->setContentsMargins(0, 0, 0, 0);
+    m_chart = new StrengthChartWidget(cocktailChartPage);
+    m_chart->setMode(StrengthChartWidget::Strength);
+    cocktailChartLayout->addWidget(m_chart);
+    m_leftTabs->addTab(cocktailChartPage, QStringLiteral("Коктейли"));
+
+    auto *dishChartPage = new QWidget(m_leftTabs);
+    auto *dishChartLayout = new QVBoxLayout(dishChartPage);
+    dishChartLayout->setContentsMargins(0, 0, 0, 0);
+    m_dishChart = new StrengthChartWidget(dishChartPage);
+    m_dishChart->setMode(StrengthChartWidget::Calories);
+    dishChartLayout->addWidget(m_dishChart);
+    m_leftTabs->addTab(dishChartPage, QStringLiteral("Блюда"));
+
+    leftLayout->addWidget(m_leftTabs, 1);
 
     connect(m_chart, &StrengthChartWidget::barClicked,
             this, &MainWindow::onChartBarClicked);
+    connect(m_dishChart, &StrengthChartWidget::barClicked,
+            this, [this](int index) {
+                const QList<Cocktail> dishes = m_dishChart->displayedCocktails();
+                if (index < 0 || index >= dishes.size())
+                    return;
+                selectCocktailById(dishes.at(index).id);
+                m_leftTabs->setCurrentIndex(0);
+            });
     connect(m_listView->selectionModel(), &QItemSelectionModel::currentChanged,
             this, [this](const QModelIndex &current, const QModelIndex &) {
-                if (m_chart)
-                    m_chart->setSelectedIndex(current.isValid() ? current.row() : -1);
+                if (!m_chart || !m_dishChart)
+                    return;
+                const Cocktail selected =
+                    current.isValid() ? m_model->cocktailAt(current.row()) : Cocktail();
+                int cocktailIndex = -1;
+                int dishIndex = -1;
+                const QList<Cocktail> cocktails = m_chart->displayedCocktails();
+                for (int i = 0; i < cocktails.size(); ++i)
+                    if (cocktails.at(i).id == selected.id)
+                        cocktailIndex = i;
+                const QList<Cocktail> dishes = m_dishChart->displayedCocktails();
+                for (int i = 0; i < dishes.size(); ++i)
+                    if (dishes.at(i).id == selected.id)
+                        dishIndex = i;
+                m_chart->setSelectedIndex(selected.kind == QStringLiteral("Коктейль")
+                                              ? cocktailIndex
+                                              : -1);
+                m_dishChart->setSelectedIndex(selected.kind == QStringLiteral("Блюдо")
+                                                  ? dishIndex
+                                                  : -1);
             });
 
     // Редактирование названия в списке (ЛР5) сразу сохраняем в SQLite.
@@ -267,7 +333,7 @@ void MainWindow::setupMenu()
 {
     QMenu *fileMenu = menuBar()->addMenu(QStringLiteral("&Файл"));
 
-    m_addAction = new QAction(QStringLiteral("Добавить коктейль"), this);
+    m_addAction = new QAction(QStringLiteral("Добавить рецепт"), this);
     m_addAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+N")));
     m_addAction->setShortcutContext(Qt::ApplicationShortcut);
     connect(m_addAction, &QAction::triggered, this, &MainWindow::onAddCocktail);
@@ -323,7 +389,7 @@ void MainWindow::setupMenu()
 
     QMenu *editMenu = menuBar()->addMenu(QStringLiteral("&Правка"));
 
-    m_deleteAction = new QAction(QStringLiteral("Удалить коктейль"), this);
+    m_deleteAction = new QAction(QStringLiteral("Удалить рецепт"), this);
     m_deleteAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+D")));
     m_deleteAction->setShortcutContext(Qt::ApplicationShortcut);
     connect(m_deleteAction, &QAction::triggered, this, &MainWindow::onDeleteCocktail);
@@ -380,17 +446,6 @@ void MainWindow::setupToolBar()
     toolBar->addAction(m_backupAction);
     toolBar->addSeparator();
 
-    QAction *colorAction = toolBar->addAction(QStringLiteral("Сменить цвет графика"));
-    connect(colorAction, &QAction::triggered, this, [this] {
-        if (m_chart) {
-            m_chart->toggleColorMode();
-            statusBar()->showMessage(QStringLiteral("Цвет графика изменён"), 2000);
-        }
-    });
-
-    QAction *timerAction = toolBar->addAction(QStringLiteral("Стоп/Старт мигания"));
-    connect(timerAction, &QAction::triggered, this, &MainWindow::toggleTimer);
-
     toolBar->addSeparator();
     toolBar->addAction(m_cancelImportAction);
 }
@@ -440,6 +495,10 @@ void MainWindow::setupDatabase()
     m_sqlModel->setHeaderData(2, Qt::Horizontal, QStringLiteral("Ингредиенты"));
     m_sqlModel->setHeaderData(3, Qt::Horizontal, QStringLiteral("Крепость"));
     m_sqlModel->setHeaderData(4, Qt::Horizontal, QStringLiteral("Объём"));
+    m_sqlModel->setHeaderData(5, Qt::Horizontal, QStringLiteral("Тип"));
+    m_sqlModel->setHeaderData(6, Qt::Horizontal, QStringLiteral("Приготовление"));
+    m_sqlModel->setHeaderData(7, Qt::Horizontal, QStringLiteral("Источник"));
+    m_sqlModel->setHeaderData(8, Qt::Horizontal, QStringLiteral("Калорийность"));
     m_sqlModel->setSort(1, Qt::AscendingOrder);
     m_sqlModel->select();
 
@@ -506,6 +565,69 @@ void MainWindow::setupFileTab()
                 this, &MainWindow::onDataDirectoryChanged);
         log(QStringLiteral("[WATCH] наблюдение за каталогом данных: %1").arg(directory));
     }
+}
+
+void MainWindow::setupRecipeBookTab()
+{
+    auto *page = new QWidget(m_rightTabs);
+    auto *layout = new QVBoxLayout(page);
+
+    auto *searchRow = new QHBoxLayout();
+    m_recipeQueryEdit = new QLineEdit(page);
+    m_recipeQueryEdit->setPlaceholderText(
+        QStringLiteral("Например: борщ, омлет, мохито, Margarita"));
+    m_recipeQueryEdit->setClearButtonEnabled(true);
+    m_recipeFetchBtn = new QPushButton(QStringLiteral("Найти в интернете"), page);
+    searchRow->addWidget(new QLabel(QStringLiteral("Поиск рецепта:"), page));
+    searchRow->addWidget(m_recipeQueryEdit, 1);
+    searchRow->addWidget(m_recipeFetchBtn);
+    layout->addLayout(searchRow);
+
+    m_recipeStatus = new QLabel(
+        QStringLiteral("Русские названия переводятся в английские для API. "
+                       "Рецепт появится во вкладке «Коктейли» или «Блюда»."), page);
+    m_recipeStatus->setWordWrap(true);
+    layout->addWidget(m_recipeStatus);
+
+    m_recipeTabs = new QTabWidget(page);
+
+    auto addRecipePage = [this](const QString &title, QListWidget **list,
+                                QTextEdit **details) {
+        auto *recipePage = new QWidget(m_recipeTabs);
+        auto *recipeLayout = new QVBoxLayout(recipePage);
+        *list = new QListWidget(recipePage);
+        (*list)->setSelectionMode(QAbstractItemView::SingleSelection);
+        recipeLayout->addWidget(*list, 1);
+        *details = new QTextEdit(recipePage);
+        (*details)->setReadOnly(true);
+        (*details)->setPlaceholderText(
+            QStringLiteral("Выберите рецепт — здесь появятся ингредиенты, "
+                           "приготовление и источник."));
+        recipeLayout->addWidget(*details, 2);
+        m_recipeTabs->addTab(recipePage, title);
+    };
+
+    addRecipePage(QStringLiteral("Коктейли"), &m_cocktailRecipeList,
+                  &m_cocktailRecipeDetails);
+    addRecipePage(QStringLiteral("Блюда"), &m_dishRecipeList,
+                  &m_dishRecipeDetails);
+    layout->addWidget(m_recipeTabs, 1);
+
+    m_rightTabs->insertTab(0, page, QStringLiteral("Книга рецептов"));
+
+    connect(m_recipeFetchBtn, &QPushButton::clicked, this, &MainWindow::onRecipeFetch);
+    connect(m_cocktailRecipeList, &QListWidget::currentRowChanged,
+            this, [this](int row) { onRecipeSelected(0, row); });
+    connect(m_dishRecipeList, &QListWidget::currentRowChanged,
+            this, [this](int row) { onRecipeSelected(1, row); });
+    connect(m_recipeQueryEdit, &QLineEdit::returnPressed,
+            this, &MainWindow::onRecipeFetch);
+
+    m_recipeNetwork = new QNetworkAccessManager(this);
+    connect(m_recipeNetwork, &QNetworkAccessManager::finished,
+            this, &MainWindow::onRecipeReply);
+
+    refreshRecipeBook();
 }
 
 void MainWindow::setupWeatherTab()
@@ -657,9 +779,429 @@ void MainWindow::reloadCocktails()
     }
 
     m_allCocktails = cocktails;
+    refreshRecipeBook();
     applyFilter();
     refreshDbInfo();
     refreshSqlModel(false);
+}
+
+void MainWindow::refreshRecipeBook()
+{
+    if (!m_cocktailRecipeList || !m_dishRecipeList)
+        return;
+
+    auto fillList = [this](QListWidget *list, QTextEdit *details, const QString &kind) {
+        list->blockSignals(true);
+        list->clear();
+        for (const Cocktail &cocktail : m_allCocktails) {
+            if (cocktail.kind != kind)
+                continue;
+            auto *item = new QListWidgetItem(
+                QStringLiteral("%1  [%2]").arg(cocktail.name, cocktail.kind), list);
+            item->setData(Qt::UserRole, cocktail.id);
+        }
+        list->blockSignals(false);
+
+        if (list->count() == 0) {
+            details->clear();
+            details->setPlaceholderText(
+                QStringLiteral("Рецептов пока нет. Добавьте рецепт или найдите его в интернете."));
+        } else {
+            list->setCurrentRow(0);
+        }
+    };
+
+    fillList(m_cocktailRecipeList, m_cocktailRecipeDetails,
+             QStringLiteral("Коктейль"));
+    fillList(m_dishRecipeList, m_dishRecipeDetails,
+             QStringLiteral("Блюдо"));
+}
+
+void MainWindow::onRecipeSelected(int tabIndex, int row)
+{
+    QListWidget *list = (tabIndex == 1) ? m_dishRecipeList : m_cocktailRecipeList;
+    QTextEdit *details = (tabIndex == 1) ? m_dishRecipeDetails : m_cocktailRecipeDetails;
+    if (!list || !details)
+        return;
+
+    if (row < 0 || !list->item(row)) {
+        details->clear();
+        return;
+    }
+
+    const int id = list->item(row)->data(Qt::UserRole).toInt();
+    for (const Cocktail &cocktail : m_allCocktails) {
+        if (cocktail.id != id)
+            continue;
+
+        QString instructions = cocktail.instructions.toHtmlEscaped();
+        instructions.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+        if (instructions.trimmed().isEmpty())
+            instructions = QStringLiteral("не указано");
+        const QString source = cocktail.source.isEmpty()
+                                   ? QStringLiteral("Добавлено вручную")
+                                   : cocktail.source;
+        const QString nutrition =
+            (cocktail.kind == QStringLiteral("Блюдо"))
+                ? QStringLiteral("Калорийность: %1 ккал").arg(cocktail.calories)
+                : QStringLiteral("Крепость: %1%, объём: %2 мл")
+                      .arg(cocktail.strength)
+                      .arg(cocktail.volume);
+        details->setHtml(
+            QStringLiteral("<h2>%1</h2>"
+                           "<p><b>Тип:</b> %2</p>"
+                           "<p><b>%3</b></p>"
+                           "<p><b>Источник:</b> %4</p>"
+                           "<p><b>Ингредиенты:</b> %5</p>"
+                           "<p><b>Приготовление:</b><br>%6</p>")
+                .arg(cocktail.name.toHtmlEscaped(),
+                     cocktail.kind.toHtmlEscaped(),
+                     nutrition,
+                     source.toHtmlEscaped(),
+                     cocktail.ingredients.toHtmlEscaped(),
+                     instructions));
+        return;
+    }
+}
+
+void MainWindow::onRecipeFetch()
+{
+    if (!m_recipeNetwork || !m_recipeQueryEdit || !m_recipeTabs)
+        return;
+
+    const QString query = m_recipeQueryEdit->text().trimmed();
+    if (query.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("Книга рецептов"),
+                                 QStringLiteral("Введите название рецепта для поиска."));
+        return;
+    }
+
+    const QString kind = (m_recipeTabs->currentIndex() == 1)
+                             ? QStringLiteral("Блюдо")
+                             : QStringLiteral("Коктейль");
+    m_recipePendingKind = kind;
+
+    static const QHash<QString, QString> dictionary = {
+        {QStringLiteral("борщ"), QStringLiteral("borscht")},
+        {QStringLiteral("блины"), QStringLiteral("pancakes")},
+        {QStringLiteral("пельмени"), QStringLiteral("dumplings")},
+        {QStringLiteral("омлет"), QStringLiteral("omelette")},
+        {QStringLiteral("салат"), QStringLiteral("salad")},
+        {QStringLiteral("суп"), QStringLiteral("soup")},
+        {QStringLiteral("паста"), QStringLiteral("pasta")},
+        {QStringLiteral("пицца"), QStringLiteral("pizza")},
+        {QStringLiteral("карбонара"), QStringLiteral("carbonara")},
+        {QStringLiteral("цезарь"), QStringLiteral("caesar salad")},
+        {QStringLiteral("мохито"), QStringLiteral("mojito")},
+        {QStringLiteral("маргарита"), QStringLiteral("margarita")},
+        {QStringLiteral("дайкири"), QStringLiteral("daiquiri")},
+        {QStringLiteral("негрони"), QStringLiteral("negroni")},
+        {QStringLiteral("апероль"), QStringLiteral("aperol")},
+        {QStringLiteral("пина колада"), QStringLiteral("pina colada")},
+        {QStringLiteral("космополитен"), QStringLiteral("cosmopolitan")},
+        {QStringLiteral("кровавая мэри"), QStringLiteral("bloody mary")},
+        {QStringLiteral("виски сауэр"), QStringLiteral("whiskey sour")},
+        {QStringLiteral("манхэттен"), QStringLiteral("manhattan")},
+        {QStringLiteral("московский мул"), QStringLiteral("moscow mule")},
+        {QStringLiteral("белый русский"), QStringLiteral("white russian")},
+        {QStringLiteral("эспрессо мартини"), QStringLiteral("espresso martini")}
+    };
+
+    const QString normalized = query.toLower();
+    static const QRegularExpression cyrillic(QStringLiteral("[А-Яа-яЁё]"));
+    m_recipeTranslateResult = normalized.contains(cyrillic);
+    if (m_recipeTranslateResult) {
+        const QString translated = dictionary.value(normalized);
+        if (!translated.isEmpty()) {
+            requestRecipe(kind, translated);
+            return;
+        }
+        requestRecipeTranslation(normalized);
+        return;
+    }
+
+    requestRecipe(kind, query);
+}
+
+void MainWindow::requestRecipeTranslation(const QString &query)
+{
+    if (!m_recipeNetwork)
+        return;
+
+    QUrl url(QStringLiteral("https://api.mymemory.translated.net/get"));
+    QUrlQuery urlQuery;
+    urlQuery.addQueryItem(QStringLiteral("q"), query);
+    urlQuery.addQueryItem(QStringLiteral("langpair"), QStringLiteral("ru|en"));
+    url.setQuery(urlQuery);
+
+    QNetworkRequest request(url);
+    request.setRawHeader("User-Agent", "CocktailCollection/1.0 (educational project)");
+    request.setTransferTimeout(15000);
+
+    m_recipeTranslationPhase = true;
+    m_recipeFetchBtn->setEnabled(false);
+    m_recipeStatus->setText(QStringLiteral("Перевожу запрос «%1»…").arg(query));
+    m_recipeNetwork->get(request);
+}
+
+void MainWindow::requestRecipe(const QString &kind, const QString &query)
+{
+    if (!m_recipeNetwork)
+        return;
+
+    const QString base = (kind == QStringLiteral("Блюдо"))
+                             ? QStringLiteral("https://www.themealdb.com/api/json/v1/1/search.php")
+                             : QStringLiteral("https://www.thecocktaildb.com/api/json/v1/1/search.php");
+    QUrl url(base);
+    QUrlQuery urlQuery;
+    urlQuery.addQueryItem(QStringLiteral("s"), query);
+    url.setQuery(urlQuery);
+
+    QNetworkRequest request(url);
+    request.setRawHeader("User-Agent", "CocktailCollection/1.0 (educational project)");
+    request.setTransferTimeout(15000);
+
+    m_recipeTranslationPhase = false;
+    m_recipePendingKind = kind;
+    m_recipeFetchBtn->setEnabled(false);
+    m_recipeStatus->setText(QStringLiteral("Ищу рецепт «%1»…").arg(query));
+    m_recipeNetwork->get(request);
+}
+
+void MainWindow::startRecipeContentTranslation(const Cocktail &cocktail)
+{
+    m_pendingRecipe = cocktail;
+    m_recipeContentField = 0;
+    m_recipeContentTranslation = true;
+    m_recipeTranslateResult = false;
+    requestRecipeContentTranslation();
+}
+
+void MainWindow::requestRecipeContentTranslation()
+{
+    if (!m_recipeNetwork)
+        return;
+
+    if (m_recipeContentField >= 3) {
+        m_recipeContentTranslation = false;
+        showRecipeConfirmation(m_pendingRecipe);
+        return;
+    }
+
+    QString text;
+    if (m_recipeContentField == 0)
+        text = m_pendingRecipe.name;
+    else if (m_recipeContentField == 1)
+        text = m_pendingRecipe.ingredients;
+    else
+        text = m_pendingRecipe.instructions;
+
+    if (text.trimmed().isEmpty()) {
+        ++m_recipeContentField;
+        requestRecipeContentTranslation();
+        return;
+    }
+
+    QUrl url(QStringLiteral("https://translate.googleapis.com/translate_a/single"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("client"), QStringLiteral("gtx"));
+    query.addQueryItem(QStringLiteral("sl"), QStringLiteral("en"));
+    query.addQueryItem(QStringLiteral("tl"), QStringLiteral("ru"));
+    query.addQueryItem(QStringLiteral("dt"), QStringLiteral("t"));
+    query.addQueryItem(QStringLiteral("q"), text);
+    url.setQuery(query);
+
+    QNetworkRequest request(url);
+    request.setRawHeader("User-Agent", "CocktailCollection/1.0 (educational project)");
+    request.setTransferTimeout(20000);
+
+    m_recipeFetchBtn->setEnabled(false);
+    m_recipeStatus->setText(QStringLiteral("Перевожу рецепт на русский…"));
+    m_recipeNetwork->get(request);
+}
+
+void MainWindow::showRecipeConfirmation(const Cocktail &cocktail)
+{
+    if (m_recipeFetchBtn)
+        m_recipeFetchBtn->setEnabled(true);
+
+    const QString question =
+        QStringLiteral("Найден рецепт «%1» [%2].\n\nИнгредиенты: %3\n\nПриготовление: %4\n\n"
+                       "Источник: %5\n\nДобавить его в книгу рецептов?")
+            .arg(cocktail.name, cocktail.kind, cocktail.ingredients,
+                 cocktail.instructions, cocktail.source);
+    if (QMessageBox::question(this, QStringLiteral("Рецепт из интернета"), question)
+        != QMessageBox::Yes) {
+        return;
+    }
+
+    int id = -1;
+    QString error;
+    if (!m_repository.addCocktail(cocktail, &id, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Ошибка базы данных"), error);
+        return;
+    }
+
+    reloadCocktails();
+    selectCocktailById(id);
+    refreshRecipeBook();
+    m_recipeTabs->setCurrentIndex(cocktail.kind == QStringLiteral("Блюдо") ? 1 : 0);
+    QListWidget *targetList = (cocktail.kind == QStringLiteral("Блюдо"))
+                                  ? m_dishRecipeList
+                                  : m_cocktailRecipeList;
+    for (int row = 0; row < targetList->count(); ++row) {
+        if (targetList->item(row)->data(Qt::UserRole).toInt() == id) {
+            targetList->setCurrentRow(row);
+            break;
+        }
+    }
+    m_rightTabs->setCurrentIndex(0);
+    showToast(QStringLiteral("Рецепт «%1» добавлен в книгу").arg(cocktail.name));
+    log(QStringLiteral("[RECIPE] добавлен рецепт «%1» [%2] (id %3)")
+            .arg(cocktail.name, cocktail.kind)
+            .arg(id));
+}
+
+void MainWindow::onRecipeReply(QNetworkReply *reply)
+{
+    if (!reply)
+        return;
+
+    const bool queryTranslation = m_recipeTranslationPhase;
+    const bool contentTranslation = m_recipeContentTranslation;
+    const QString kind = m_recipePendingKind;
+    m_recipeTranslationPhase = false;
+
+    if (reply->error() != QNetworkReply::NoError) {
+        if (contentTranslation) {
+            ++m_recipeContentField;
+            reply->deleteLater();
+            requestRecipeContentTranslation();
+            return;
+        }
+        if (m_recipeFetchBtn)
+            m_recipeFetchBtn->setEnabled(true);
+        m_recipeStatus->setText(
+            QStringLiteral("Не удалось получить рецепт: %1").arg(reply->errorString()));
+        log(QStringLiteral("[RECIPE] ошибка сети: %1").arg(reply->errorString()));
+        reply->deleteLater();
+        return;
+    }
+
+    const QByteArray data = reply->readAll();
+    reply->deleteLater();
+
+    QJsonParseError parseError{};
+    const QJsonDocument document = QJsonDocument::fromJson(data, &parseError);
+
+    if (contentTranslation) {
+        QString translated;
+        if (document.isArray()) {
+            const QJsonArray root = document.array();
+            if (!root.isEmpty()) {
+                const QJsonArray segments = root.at(0).toArray();
+                for (const QJsonValue &segment : segments) {
+                    const QJsonArray parts = segment.toArray();
+                    if (!parts.isEmpty())
+                        translated += parts.at(0).toString();
+                }
+            }
+        }
+        translated = translated.trimmed();
+        if (!translated.isEmpty()) {
+            if (m_recipeContentField == 0)
+                m_pendingRecipe.name = translated;
+            else if (m_recipeContentField == 1)
+                m_pendingRecipe.ingredients = translated;
+            else
+                m_pendingRecipe.instructions = translated;
+        }
+        ++m_recipeContentField;
+        requestRecipeContentTranslation();
+        return;
+    }
+
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        if (m_recipeFetchBtn)
+            m_recipeFetchBtn->setEnabled(true);
+        m_recipeStatus->setText(QStringLiteral("Сервер вернул некорректный JSON."));
+        log(QStringLiteral("[RECIPE] ошибка JSON: %1").arg(parseError.errorString()));
+        return;
+    }
+
+    if (queryTranslation) {
+        QString translated = document.object()
+                                 .value(QStringLiteral("responseData")).toObject()
+                                 .value(QStringLiteral("translatedText")).toString().trimmed();
+        translated.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+        if (translated.isEmpty()
+            || translated.contains(QStringLiteral("MYMEMORY WARNING"), Qt::CaseInsensitive)) {
+            if (m_recipeFetchBtn)
+                m_recipeFetchBtn->setEnabled(true);
+            m_recipeStatus->setText(
+                QStringLiteral("Не удалось перевести запрос. Введите английское название."));
+            return;
+        }
+        m_recipeStatus->setText(QStringLiteral("Перевод запроса: %1").arg(translated));
+        requestRecipe(kind, translated);
+        return;
+    }
+
+    if (m_recipeFetchBtn)
+        m_recipeFetchBtn->setEnabled(true);
+
+    const QString rootKey = (kind == QStringLiteral("Блюдо"))
+                                ? QStringLiteral("meals")
+                                : QStringLiteral("drinks");
+    const QJsonArray items = document.object().value(rootKey).toArray();
+    if (items.isEmpty()) {
+        m_recipeStatus->setText(
+            QStringLiteral("Рецепт не найден. Попробуйте другое название."));
+        return;
+    }
+
+    const QJsonObject object = items.first().toObject();
+    Cocktail cocktail;
+    cocktail.kind = kind;
+    cocktail.name = (kind == QStringLiteral("Блюдо"))
+                        ? object.value(QStringLiteral("strMeal")).toString().trimmed()
+                        : object.value(QStringLiteral("strDrink")).toString().trimmed();
+    cocktail.instructions =
+        object.value(QStringLiteral("strInstructions")).toString().trimmed();
+    cocktail.strength = 0;
+    cocktail.volume = 0;
+    cocktail.calories = 0;
+    cocktail.source = (kind == QStringLiteral("Блюдо"))
+                          ? QStringLiteral("TheMealDB — https://www.themealdb.com")
+                          : QStringLiteral("TheCocktailDB — https://www.thecocktaildb.com");
+
+    QStringList ingredients;
+    const int maxIngredients = (kind == QStringLiteral("Блюдо")) ? 20 : 15;
+    for (int i = 1; i <= maxIngredients; ++i) {
+        const QString ingredient =
+            object.value(QStringLiteral("strIngredient%1").arg(i)).toString().trimmed();
+        if (ingredient.isEmpty())
+            continue;
+        const QString measure =
+            object.value(QStringLiteral("strMeasure%1").arg(i)).toString().trimmed();
+        ingredients.append(measure.isEmpty() ? ingredient
+                                             : QStringLiteral("%1 %2").arg(measure, ingredient));
+    }
+    cocktail.ingredients = ingredients.join(QStringLiteral(", "));
+
+    if (cocktail.name.isEmpty()) {
+        m_recipeStatus->setText(QStringLiteral("В ответе нет названия рецепта."));
+        return;
+    }
+
+    m_recipeStatus->setText(
+        QStringLiteral("Найдено рецептов: %1. Показан первый результат.").arg(items.size()));
+
+    if (m_recipeTranslateResult) {
+        startRecipeContentTranslation(cocktail);
+        return;
+    }
+    showRecipeConfirmation(cocktail);
 }
 
 void MainWindow::applyFilter()
@@ -689,8 +1231,35 @@ void MainWindow::refreshChart()
     if (!m_chart)
         return;
     m_chart->setData(m_model->getCocktails());
+    if (m_dishChart)
+        m_dishChart->setData(m_allCocktails);
     const QModelIndex current = m_listView->currentIndex();
-    m_chart->setSelectedIndex(current.isValid() ? current.row() : -1);
+    if (current.isValid()) {
+        const Cocktail selected = m_model->cocktailAt(current.row());
+        if (selected.kind == QStringLiteral("Коктейль")) {
+            int index = -1;
+            const QList<Cocktail> items = m_chart->displayedCocktails();
+            for (int i = 0; i < items.size(); ++i)
+                if (items.at(i).id == selected.id)
+                    index = i;
+            m_chart->setSelectedIndex(index);
+            if (m_dishChart)
+                m_dishChart->setSelectedIndex(-1);
+        } else {
+            int index = -1;
+            const QList<Cocktail> items = m_dishChart->displayedCocktails();
+            for (int i = 0; i < items.size(); ++i)
+                if (items.at(i).id == selected.id)
+                    index = i;
+            m_chart->setSelectedIndex(-1);
+            if (m_dishChart)
+                m_dishChart->setSelectedIndex(index);
+        }
+    } else {
+        m_chart->setSelectedIndex(-1);
+        if (m_dishChart)
+            m_dishChart->setSelectedIndex(-1);
+    }
 }
 
 void MainWindow::refreshDbInfo()
@@ -705,7 +1274,7 @@ void MainWindow::refreshDbInfo()
 
     const QFileInfo info(m_repository.path());
     m_dbInfoLabel->setText(
-        QStringLiteral("SQLite: %1\nКоктейлей: %2\nФайл: %3 (%4)")
+        QStringLiteral("SQLite: %1\nРецептов: %2\nФайл: %3 (%4)")
             .arg(m_repository.path())
             .arg(m_repository.count())
             .arg(info.fileName(), QLocale().formattedDataSize(info.size())));
@@ -788,6 +1357,22 @@ void MainWindow::onAddCocktail()
     cocktail.ingredients = dialog.ingredients().trimmed();
     cocktail.strength = dialog.strength();
     cocktail.volume = dialog.volume();
+    cocktail.kind = dialog.kind();
+    cocktail.instructions = dialog.instructions();
+    cocktail.calories = dialog.calories();
+    if (cocktail.kind == QStringLiteral("Коктейль"))
+        cocktail.calories = 0;
+    if (cocktail.kind == QStringLiteral("Блюдо")) {
+        cocktail.strength = 0;
+        cocktail.volume = 0;
+    }
+
+    if (cocktail.instructions.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("Проверка данных"),
+                             QStringLiteral("Опишите способ приготовления рецепта."));
+        log(QStringLiteral("[VALIDATION] пустое приготовление рецепта"));
+        return;
+    }
 
     if (cocktail.volume < 0 || cocktail.volume > 5000) {
         QMessageBox::warning(this, QStringLiteral("Проверка данных"),
@@ -896,7 +1481,7 @@ void MainWindow::onSettings()
                        "Журнал приложения:\n%4\n\n"
                        "Платформа: %5\n\n"
                        "Формат CSV для импорта:\n"
-                       "name;ingredients;strength;volume")
+                       "name;ingredients;strength;volume;kind;instructions;source")
             .arg(m_dbReady ? m_repository.path() : QStringLiteral("база не подключена"),
                  CocktailIO::dataDirectory(),
                  CocktailIO::defaultJsonPath(),
@@ -923,24 +1508,9 @@ void MainWindow::clearSelection()
     m_listView->clearSelection();
     if (m_chart)
         m_chart->setSelectedIndex(-1);
+    if (m_dishChart)
+        m_dishChart->setSelectedIndex(-1);
     statusBar()->showMessage(QStringLiteral("Выделение снято"), 2000);
-}
-
-void MainWindow::animateChart()
-{
-    if (m_chart)
-        m_chart->toggleColorMode();
-}
-
-void MainWindow::toggleTimer()
-{
-    if (m_timer->isActive()) {
-        m_timer->stop();
-        statusBar()->showMessage(QStringLiteral("Мигание графика остановлено"), 2000);
-    } else {
-        m_timer->start();
-        statusBar()->showMessage(QStringLiteral("Мигание графика запущено"), 2000);
-    }
 }
 
 void MainWindow::onSearchChanged(const QString & /*text*/)
@@ -950,13 +1520,16 @@ void MainWindow::onSearchChanged(const QString & /*text*/)
 
 void MainWindow::onChartBarClicked(int index)
 {
-    if (index < 0 || index >= m_visibleCocktails.size())
+    if (!m_chart)
         return;
-    const QModelIndex modelIndex = m_model->index(index, 0);
-    m_listView->setCurrentIndex(modelIndex);
-    m_listView->scrollTo(modelIndex);
+    const QList<Cocktail> items = m_chart->displayedCocktails();
+    if (index < 0 || index >= items.size())
+        return;
+    const Cocktail selected = items.at(index);
+    selectCocktailById(selected.id);
+    m_leftTabs->setCurrentIndex(0);
     statusBar()->showMessage(
-        QStringLiteral("Выбран: %1").arg(m_visibleCocktails.at(index).name), 2000);
+        QStringLiteral("Выбран: %1").arg(selected.name), 2000);
 }
 
 void MainWindow::onFindRequested()
@@ -1467,8 +2040,9 @@ void MainWindow::onShareSendRecipe()
     }
 
     m_shareMessageEdit->setText(
-        QStringLiteral("Рецепт: %1\nИнгредиенты: %2\nКрепость: %3%\nОбъём: %4 мл")
-            .arg(cocktail.name, cocktail.ingredients)
+        QStringLiteral("Рецепт: %1\nТип: %2\nИнгредиенты: %3\nПриготовление: %4\n"
+                       "Крепость: %5%\nОбъём: %6 мл")
+            .arg(cocktail.name, cocktail.kind, cocktail.ingredients, cocktail.instructions)
             .arg(cocktail.strength)
             .arg(cocktail.volume));
     onShareSendText();

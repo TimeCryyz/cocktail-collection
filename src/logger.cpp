@@ -88,7 +88,7 @@ void Logger::messageHandler(QtMsgType type, const QMessageLogContext &context,
     const bool isProblem = type == QtWarningMsg || type == QtCriticalMsg
                            || type == QtFatalMsg;
     std::FILE *stream = isProblem ? stderr : stdout;
-    const QByteArray consoleBytes = line.toLocal8Bit();
+    const QByteArray consoleBytes = line.toUtf8();
     std::fprintf(stream, "%s\n", consoleBytes.constData());
     std::fflush(stream);
 

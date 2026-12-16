@@ -138,6 +138,20 @@ void CocktailImportWorker::parseCsv(const QString &path)
         bool okVolume = false;
         cocktail.strength = fields.at(2).toInt(&okStrength);
         cocktail.volume = fields.at(3).toInt(&okVolume);
+        cocktail.kind = fields.size() > 4 ? fields.at(4).trimmed()
+                                          : QStringLiteral("Коктейль");
+        cocktail.instructions = fields.size() > 5 ? fields.at(5).trimmed() : QString();
+        cocktail.source = fields.size() > 6 ? fields.at(6).trimmed()
+                                            : QStringLiteral("Добавлено вручную");
+        if (cocktail.source.isEmpty())
+            cocktail.source = QStringLiteral("Добавлено вручную");
+        cocktail.calories = fields.size() > 7 ? fields.at(7).toInt() : 0;
+        if (cocktail.calories < 0)
+            cocktail.calories = 0;
+        if (cocktail.kind != QStringLiteral("Коктейль")
+            && cocktail.kind != QStringLiteral("Блюдо")) {
+            cocktail.kind = QStringLiteral("Коктейль");
+        }
 
         if (cocktail.name.isEmpty() || !okStrength || !okVolume
             || cocktail.strength < 0 || cocktail.strength > 100

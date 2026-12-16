@@ -48,6 +48,10 @@ qt_add_executable(cocktail-collection
     models/cocktailrepository.h
 )
 
+target_include_directories(cocktail-collection PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
 target_link_libraries(cocktail-collection PRIVATE
     Qt6::Core
     Qt6::Gui
@@ -68,9 +72,18 @@ install(TARGETS cocktail-collection
     RUNTIME DESTINATION bin
 )
 
-qt_generate_deploy_app_script(
-    TARGET cocktail-collection
-    OUTPUT_SCRIPT deploy_script
-    NO_UNSUPPORTED_PLATFORM_ERROR
-)
+# Qt 6.5+ использует OUTPUT_SCRIPT, Qt 6.4 и раньше — FILENAME_VARIABLE.
+if(Qt6_VERSION VERSION_LESS 6.5)
+    qt_generate_deploy_app_script(
+        TARGET cocktail-collection
+        FILENAME_VARIABLE deploy_script
+        NO_UNSUPPORTED_PLATFORM_ERROR
+    )
+else()
+    qt_generate_deploy_app_script(
+        TARGET cocktail-collection
+        OUTPUT_SCRIPT deploy_script
+        NO_UNSUPPORTED_PLATFORM_ERROR
+    )
+endif()
 install(SCRIPT ${deploy_script})

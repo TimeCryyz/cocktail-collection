@@ -14,10 +14,14 @@ class StrengthChartWidget : public QWidget
 {
     Q_OBJECT
 public:
+    enum Mode { Strength, Calories };
+
     explicit StrengthChartWidget(QWidget *parent = nullptr);
 
     void setData(const QList<Cocktail> &cocktails);
-    void toggleColorMode();
+    void setMode(Mode mode);
+    Mode mode() const { return m_mode; }
+    QList<Cocktail> displayedCocktails() const { return m_cocktails; }
 
     int selectedIndex() const { return m_selected; }
     void setSelectedIndex(int index);
@@ -34,9 +38,13 @@ protected:
 private:
     int barIndexAt(const QPoint &pos) const;
     QRect barRect(int index) const;
+    int valueAt(int index) const;
+    void rebuild();
 
+    QList<Cocktail> m_allCocktails;
     QList<Cocktail> m_cocktails;
-    bool m_useGradient = false;
+    Mode m_mode = Strength;
+    int m_maxValue = 100;
     int m_selected = -1;
     int m_hover = -1;
 };

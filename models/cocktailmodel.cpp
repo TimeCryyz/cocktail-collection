@@ -4,9 +4,13 @@ CocktailModel::CocktailModel(QObject *parent)
     : QAbstractListModel(parent)
 {
     m_cocktails.append({-1, QStringLiteral("Мохито"),
-                        QStringLiteral("Ром, мята, лайм, содовая"), 15, 250});
+                        QStringLiteral("Ром, мята, лайм, содовая"), 15, 250,
+                        QStringLiteral("Коктейль"),
+                        QStringLiteral("Растереть мяту с лаймом, добавить ром, лёд и содовую.")});
     m_cocktails.append({-1, QStringLiteral("Маргарита"),
-                        QStringLiteral("Текила, ликер, сок лайма"), 25, 150});
+                        QStringLiteral("Текила, ликер, сок лайма"), 25, 150,
+                        QStringLiteral("Коктейль"),
+                        QStringLiteral("Встряхнуть ингредиенты со льдом и перелить в бокал.")});
 }
 
 int CocktailModel::rowCount(const QModelIndex &parent) const
@@ -24,11 +28,23 @@ QVariant CocktailModel::data(const QModelIndex &index, int role) const
     const Cocktail &cocktail = m_cocktails.at(index.row());
 
     if (role == Qt::DisplayRole) {
-        return QStringLiteral("%1 (Крепость: %2%, объём: %3 мл)\nИнгредиенты: %4")
+        const QString instructions = cocktail.instructions.isEmpty()
+                                         ? QStringLiteral("не указано")
+                                         : cocktail.instructions;
+        const QString strengthText =
+            (cocktail.kind == QStringLiteral("Блюдо"))
+                ? QStringLiteral("Калорийность: %1 ккал").arg(cocktail.calories)
+                : QStringLiteral("Крепость: %1%, объём: %2 мл")
+                      .arg(cocktail.strength)
+                      .arg(cocktail.volume);
+        return QStringLiteral("%1 [%2] (%3)\n"
+                              "Ингредиенты: %4\nПриготовление: %5\nИсточник: %6")
             .arg(cocktail.name)
-            .arg(cocktail.strength)
-            .arg(cocktail.volume)
-            .arg(cocktail.ingredients);
+            .arg(cocktail.kind)
+            .arg(strengthText)
+            .arg(cocktail.ingredients)
+            .arg(instructions)
+            .arg(cocktail.source);
     }
     if (role == Qt::EditRole) {
         return cocktail.name;

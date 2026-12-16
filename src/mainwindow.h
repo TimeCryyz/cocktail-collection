@@ -15,12 +15,15 @@
 
 class QAction;
 class QCloseEvent;
+class QComboBox;
 class QFileSystemModel;
 class QFileSystemWatcher;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QListView;
+class QNetworkAccessManager;
+class QNetworkReply;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
@@ -28,6 +31,7 @@ class QSqlTableModel;
 class QSpinBox;
 class QTabWidget;
 class QTableView;
+class QTextEdit;
 class QThread;
 class QTimer;
 class QTreeView;
@@ -64,13 +68,15 @@ private slots:
     void onAutosave();
 
     void clearSelection();
-    void animateChart();
-    void toggleTimer();
     void showAbout();
 
     void onSearchChanged(const QString &text);
     void onChartBarClicked(int index);
     void onFindRequested();
+
+    void onRecipeFetch();
+    void onRecipeReply(QNetworkReply *reply);
+    void onRecipeSelected(int tabIndex, int row);
 
     void onImportCsv();
     void onImportProgress(int percent);
@@ -134,8 +140,15 @@ private:
     void setupFileTab();
     void setupWeatherTab();
     void setupShareTab();
+    void setupRecipeBookTab();
 
     void reloadCocktails();
+    void refreshRecipeBook();
+    void requestRecipe(const QString &kind, const QString &query);
+    void requestRecipeTranslation(const QString &query);
+    void startRecipeContentTranslation(const Cocktail &cocktail);
+    void requestRecipeContentTranslation();
+    void showRecipeConfirmation(const Cocktail &cocktail);
     void applyFilter();
     void refreshChart();
     void refreshDbInfo();
@@ -159,8 +172,9 @@ private:
 
     QListView *m_listView = nullptr;
     CocktailModel *m_model = nullptr;
+    QTabWidget *m_leftTabs = nullptr;
     StrengthChartWidget *m_chart = nullptr;
-    QTimer *m_timer = nullptr;
+    StrengthChartWidget *m_dishChart = nullptr;
     QLineEdit *m_searchEdit = nullptr;
 
     QTabWidget *m_rightTabs = nullptr;
@@ -181,6 +195,23 @@ private:
     QLabel *m_weatherDetails = nullptr;
     QLabel *m_weatherSource = nullptr;
     QLabel *m_weatherAdvice = nullptr;
+
+    // Книга рецептов: отдельные вкладки «Коктейли» и «Блюда».
+    QTabWidget *m_recipeTabs = nullptr;
+    QListWidget *m_cocktailRecipeList = nullptr;
+    QListWidget *m_dishRecipeList = nullptr;
+    QTextEdit *m_cocktailRecipeDetails = nullptr;
+    QTextEdit *m_dishRecipeDetails = nullptr;
+    QLineEdit *m_recipeQueryEdit = nullptr;
+    QPushButton *m_recipeFetchBtn = nullptr;
+    QLabel *m_recipeStatus = nullptr;
+    QNetworkAccessManager *m_recipeNetwork = nullptr;
+    QString m_recipePendingKind;
+    bool m_recipeTranslationPhase = false;
+    bool m_recipeTranslateResult = false;
+    bool m_recipeContentTranslation = false;
+    int m_recipeContentField = 0;
+    Cocktail m_pendingRecipe;
 
     // Обмен по UDP (ЛР12).
     CocktailShare *m_share = nullptr;
